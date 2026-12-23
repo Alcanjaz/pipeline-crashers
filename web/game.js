@@ -224,7 +224,7 @@ onTap($('continue'), () => { setPaused(false); audio.wake(); });
 
 function announce(text) {
   const banner = $('banner');
-  banner.textContent = text;
+  banner.textContent = banner.dataset.text = text;
   banner.classList.remove('show');
   void banner.offsetWidth;
   banner.classList.add('show');

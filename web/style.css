@@ -117,9 +117,11 @@ button:focus-visible, input:focus-visible { outline: 3px solid #fff; outline-off
 #banner {
   position: fixed;
   inset: 30% 0 auto;
-  text-align: center;
-  font: 900 italic clamp(44px, 15vh, 96px)/1 var(--loud);
-  text-transform: uppercase;
+  width: fit-content;
+  margin: 0 auto;
+  white-space: nowrap;
+  font: 800 clamp(52px, 20vh, 150px)/.82 var(--gothic);
+  letter-spacing: -.015em;
   text-shadow: 0 3px 0 #000, 0 0 24px #000;
   pointer-events: none;
   opacity: 0;
@@ -204,7 +206,7 @@ h1, h2 {
   text-wrap: balance;
 }
 /* One slice of the words is knocked sideways, like the errors in the room. */
-:is(h1, h2)::after {
+:is(h1, h2, #banner)::after {
   content: attr(data-text);
   content: attr(data-text) / "";
   position: absolute;
@@ -220,6 +222,11 @@ h1, h2 {
   94% { transform: translateX(.24em); }
   96% { transform: translateX(-.05em); }
 }
+@keyframes tear-in {
+  0% { transform: translateX(.3em); }
+  6% { transform: translateX(-.16em); }
+  12%, 100% { transform: translateX(.07em); }
+}
 @keyframes shards {
   0%, 91%, 100% { transform: translateX(1.1vw); }
   92% { transform: translateX(3.4vw); }
@@ -228,6 +235,7 @@ h1, h2 {
 }
 /* The tear slips every few seconds, unless flashing and shake are reduced. */
 body:not(:has(#calm:checked)) :is(h1, h2)::after { animation: tear 6s steps(1) infinite; }
+body:not(:has(#calm:checked)) #banner.show::after { animation: tear-in 1.5s steps(1); }
 body:not(:has(#calm:checked)) :is(#menu, #paused, #upgrade)::after { animation: shards 6s steps(1) infinite; }
 
 #menu p { max-width: 460px; margin: 10px 0 0; font-size: 17px; color: #f3dcdd; }
