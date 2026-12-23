@@ -6,6 +6,26 @@ const DEAD_ZONE = 0.16;
 const KEYS = { KeyJ: ACTION, Space: ACTION, KeyK: RAPID, ShiftLeft: RAPID, ShiftRight: RAPID, KeyL: SWAP, KeyQ: SWAP };
 const MOVES = { KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0], KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1] };
 
+/** Runs `act` when a button is tapped or clicked. Browsers send no click while another finger
+ *  is down, and here a thumb is usually still on the stick. */
+export function onTap(button, act) {
+  let startX = 0, startY = 0, tappedAt = -1000;
+  button.addEventListener('touchstart', e => {
+    startX = e.changedTouches[0].clientX;
+    startY = e.changedTouches[0].clientY;
+  }, { passive: true });
+  button.addEventListener('touchend', e => {
+    const finger = e.changedTouches[0];
+    // A finger that travelled was scrolling, or changed its mind.
+    if (button.disabled || Math.hypot(finger.clientX - startX, finger.clientY - startY) > 14) return;
+    if (e.cancelable) e.preventDefault();
+    tappedAt = e.timeStamp;
+    act();
+  });
+  // Mouse and keyboard, but not the click some browsers still send after the tap above.
+  button.addEventListener('click', e => { if (e.timeStamp - tappedAt > 600) act(); });
+}
+
 export function createInput({ zone, stick, action, rapid, swap }) {
   const knob = stick.firstElementChild;
   const keys = new Set();
@@ -56,8 +76,10 @@ export function createInput({ zone, stick, action, rapid, swap }) {
     zone.addEventListener(end, e => { if (e.pointerId === thumb) dropStick(); });
   }
 
+  const letGo = [];
   for (const [button, bit] of [[action, ACTION], [rapid, RAPID], [swap, SWAP]]) {
     const fingers = new Set();
+    letGo.push(() => { fingers.clear(); button.classList.remove('down'); });
     button.addEventListener('pointerdown', e => {
       if (e.button !== 0) return;
       fingers.add(e.pointerId);
@@ -88,7 +110,7 @@ export function createInput({ zone, stick, action, rapid, swap }) {
   });
   addEventListener('keyup', e => keys.delete(e.code));
 
-  const release = () => { keys.clear(); held = tapped = 0; dropStick(); };
+  const release = () => { keys.clear(); held = tapped = 0; for (const f of letGo) f(); dropStick(); };
   addEventListener('blur', release);
 
   return {

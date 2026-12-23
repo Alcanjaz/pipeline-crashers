@@ -7,7 +7,7 @@ priv const EAST: f32 = 1.570_796_4
 priv fn arena(hero: pipe.sim.Hero) -> pipe.sim.Game {
     let g = pipe.sim.Game.new(7)
     g.start()
-    g.spawned = pipe.sim.ERRORS
+    g.spawned = pipe.sim.wave_errors(1)
     g.player.hero = hero
     g.player.x = 0.0
     g.player.z = 0.0
@@ -166,11 +166,11 @@ test "each hero is strongest against their own kind of error" {
 
 test "smashing the last error passes the build" {
     let g = arena(.Lin)
-    g.smashed = pipe.sim.ERRORS - 1
+    g.smashed = pipe.sim.wave_errors(1) - 1
     g.foes.push(pipe.sim.Foe { kind: .Mite, hp: 1.0, x: 1.5, z: 0.0, age: 5.0 })
     g.tick(FRAME, press(true, false, false))
     hold(mut g, nothing(), 0.3)
-    assert g.phase is .Passed
+    assert g.phase is .Cleared
     assert g.errors_left() == 0
     hold(mut g, nothing(), 4.0)
     assert g.corruption < 0.05
@@ -183,8 +183,8 @@ test "running out of time fails the build, and starting again resets it" {
     assert g.phase is .TimedOut
     g.start()
     assert g.phase is .Playing
-    assert g.clock == pipe.sim.RUN_SECONDS
-    assert g.errors_left() == pipe.sim.ERRORS
+    assert g.clock == pipe.sim.WAVE_SECONDS
+    assert g.errors_left() == pipe.sim.wave_errors(1)
 }
 
 /// Plays by itself: walks to the nearest error, attacks in range, and swaps when out of attacks.
@@ -213,40 +213,160 @@ priv fn bot(g: pipe.sim.Game, mut rng: pipe.rng.Rng, focus: f32) -> pipe.sim.Inp
     }
 }
 
-priv fn play(seed: u32, focus: f32) -> pipe.sim.Game {
+/// How a bot spends upgrades.
+@derive(Copy, Eq) priv enum Taste { Never, Even, OnlyCooldown, OnlyDamage, OnlyHits }
+
+priv const LAST_WAVE: u32 = 60
+
+priv fn spend(mut g: pipe.sim.Game, taste: Taste) {
+    if taste is .Never { g.owed = 0 }
+    while g.owed > 0 {
+        let want: pipe.sim.Boost = match taste {
+            .OnlyCooldown => .Cooldown
+            .OnlyHits => .Hits
+            .OnlyDamage | .Never => .Damage
+            .Even => match g.owed + g.wave { n if n % 3 == 0 => .Hits, n if n % 3 == 1 => .Cooldown, _ => .Damage }
+        }
+        if !g.pick(want) { assert g.pick(.Damage) }
+    }
+}
+
+/// Plays a whole run, wave after wave, until the clock wins.
+priv fn play(seed: u32, focus: f32, taste: Taste) -> pipe.sim.Game {
     let g = pipe.sim.Game.new(seed)
     let rng = pipe.rng.Rng.new(seed + 99)
     g.start()
-    while g.phase is .Playing {
+    while !(g.phase is .TimedOut) && g.wave < LAST_WAVE {
+        if g.phase is .Cleared {
+            spend(mut g, taste)
+            assert g.next_wave()
+        }
         let input = bot(g, mut rng, focus)
         g.tick(FRAME, input)
     }
     g
 }
 
-test "a run is winnable, a slow player can lose, and nothing breaks on the way" {
-    for seed in 1..6u32 {
-        let sharp = play(seed, 0.5)
-        dbg("sharp seed ${seed}: errors left ${sharp.errors_left()}, clock ${sharp.clock.to_i32()}, hits ${sharp.hits_taken}, combo ${sharp.best_combo}")
-        let slow = play(seed, 0.03)
-        dbg("slow seed ${seed}: errors left ${slow.errors_left()}, clock ${slow.clock.to_i32()}, hits ${slow.hits_taken}")
-        assert sharp.phase is .Passed
-        assert std.f32.is_finite(sharp.player.x + sharp.player.z)
-        assert sharp.fx.chunks.len() <= pipe.fx.MAX_CHUNKS
-        assert sharp.fx.sparks.len() <= pipe.fx.MAX_SPARKS
+priv fn average_wave(focus: f32, taste: Taste, name: str) -> f32 {
+    let sum: u32 = 0
+    for seed in 1..7u32 {
+        let g = play(seed, focus, taste)
+        dbg("${name} seed ${seed}: wave ${g.wave}, smashed ${g.total_smashed}, upgrades ${g.earned}, best streak ${g.best_streak}, hits taken ${g.hits_taken}")
+        assert std.f32.is_finite(g.player.x + g.player.z)
+        assert g.fx.chunks.len() <= pipe.fx.MAX_CHUNKS
+        sum += g.wave
     }
-    let idle = pipe.sim.Game.new(3)
-    idle.start()
-    while idle.phase is .Playing { idle.tick(FRAME, nothing()) }
-    assert idle.phase is .TimedOut
+    sum.to_f32() / 6.0
+}
+
+test "a good player gets far, a slow one gets started, and the slop always wins in the end" {
+    let sharp = average_wave(0.5, .Even, "sharp")
+    let slow = average_wave(0.03, .Even, "slow")
+    assert sharp > slow + 2.0
+    assert sharp < 40.0
+}
+
+test "upgrades take a player further, whichever one they like" {
+    let none = average_wave(0.5, .Never, "no upgrades")
+    assert average_wave(0.5, .OnlyCooldown, "cooldown") > none
+    assert average_wave(0.5, .OnlyDamage, "damage") > none
+    assert average_wave(0.5, .OnlyHits, "hits") > none
+}
+
+test "doing nothing times out on the first wave" {
+    let g = pipe.sim.Game.new(3)
+    g.start()
+    while g.phase is .Playing { g.tick(FRAME, nothing()) }
+    assert g.phase is .TimedOut
+    assert g.wave == 1
 }
 
 test "the same seed and the same buttons give the same run" {
-    let a = play(11, 0.4)
-    let b = play(11, 0.4)
+    let a = play(11, 0.1, .Even)
+    let b = play(11, 0.1, .Even)
     assert a.clock == b.clock
-    assert a.best_combo == b.best_combo
+    assert a.wave == b.wave
+    assert a.best_streak == b.best_streak
     assert a.player.x == b.player.x
+}
+
+test "clean hits fill the meter, and each upgrade asks for more of them" {
+    let g = arena(.Lin)
+    g.foes.push(dummy(.Bug, 1.6, 0.0))
+    g.meter = pipe.sim.hits_to_earn(0) - 1
+    g.streak = g.meter
+    g.tick(FRAME, press(true, false, false))
+    hold(mut g, nothing(), 0.1)
+    assert g.earned == 1
+    assert g.owed == 1
+    assert g.meter == 0
+    assert g.streak == pipe.sim.hits_to_earn(0)
+    assert pipe.sim.hits_to_earn(1) > pipe.sim.hits_to_earn(0)
+}
+
+test "getting hurt empties the meter but keeps earned upgrades" {
+    let g = arena(.Lin)
+    g.streak = 9
+    g.meter = 9
+    g.earned = 1
+    g.owed = 1
+    g.foes.push(pipe.sim.Foe { kind: .Bug, hp: 500.0, x: 1.2, z: 0.0, age: 5.0, rest: 0.0 })
+    hold(mut g, nothing(), 0.8)
+    assert g.hits_taken == 1
+    assert g.streak == 0
+    assert g.meter == 0
+    assert g.owed == 1
+}
+
+test "a blast counts as one hit on each error" {
+    let g = arena(.Looker)
+    g.foes.push(dummy(.Smell, 4.0, 0.0))
+    g.tick(FRAME, press(true, false, false))
+    hold(mut g, nothing(), 1.0)
+    assert g.foes[0].hp < 495.0
+    assert g.streak == 1
+}
+
+test "the next wave is bigger, has a full clock, and waits for the upgrades" {
+    let g = arena(.Lin)
+    assert !g.next_wave()
+    g.smashed = pipe.sim.wave_errors(1)
+    g.owed = 1
+    g.player.charges = [0, 0, 0]
+    g.tick(FRAME, nothing())
+    assert g.phase is .Cleared
+    assert !g.next_wave()
+    assert g.pick(.Hits)
+    assert !g.pick(.Hits)
+    assert g.next_wave()
+    assert g.wave == 2
+    assert g.clock == pipe.sim.WAVE_SECONDS
+    assert g.errors_left() > pipe.sim.wave_errors(1)
+    assert g.player.charges[0] == 5
+    assert g.player.charges[1] == 3
+    assert g.player.charges[2] == 2
+}
+
+test "upgrades change damage and cooldowns, and a new run starts without them" {
+    let g = arena(.Enforce)
+    g.boosts = [2, 2, 0]
+    g.foes.push(dummy(.Bug, 2.5, 0.0))
+    g.tick(FRAME, press(true, false, false))
+    assert 500.0 - g.foes[0].hp > 4.4
+    g.tick(FRAME, press(false, true, false))
+    hold(mut g, nothing(), 0.4)
+    assert g.player.rapid[1] < 6.0 * 0.83
+    g.start()
+    assert g.boosts[0] + g.boosts[1] + g.boosts[2] == 0
+}
+
+test "an upgrade has a top level where one is needed" {
+    let g = arena(.Lin)
+    g.phase = .Cleared
+    g.owed = 20
+    for _ in 0..4u32 { assert g.pick(.Hits) }
+    assert !g.pick(.Hits)
+    assert g.owed == 16
 }
 
 test "A swap pressed in the middle of a jump happens on landing" {
@@ -266,16 +386,25 @@ test "A swap cuts a slash short" {
     assert g.player.hero is .Enforce
 }
 
-test "standing still and holding attack never passes the build" {
+test "standing still and holding attack does not get far" {
     let heroes: [pipe.sim.Hero; 3] = [.Lin, .Enforce, .Looker]
     for hero in heroes {
-        for seed in 1..5u32 {
+        let sum: u32 = 0
+        for seed in 1..7u32 {
             let g = pipe.sim.Game.new(seed)
             g.start()
             g.player.hero = hero
-            while g.phase is .Playing { g.tick(FRAME, press(true, false, false)) }
-            dbg("masher slot ${hero.slot()} seed ${seed}: errors left ${g.errors_left()}, clock ${g.clock.to_i32()}, hits ${g.hits_taken}")
-            assert g.phase is .TimedOut
+            while !(g.phase is .TimedOut) && g.wave < 20 {
+                if g.phase is .Cleared {
+                    spend(mut g, .Even)
+                    assert g.next_wave()
+                }
+                g.tick(FRAME, press(true, false, false))
+            }
+            dbg("masher slot ${hero.slot()} seed ${seed}: wave ${g.wave}, upgrades ${g.earned}")
+            sum += g.wave
         }
+        // A sharp player who swaps averages more than twice this.
+        assert sum <= 6 * 4
     }
 }

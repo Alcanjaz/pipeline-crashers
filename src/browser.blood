@@ -17,6 +17,19 @@ pub fn start(app: u64) {
     std.hot.with_box_mut<App, ()>(app) { mut a => a.game.start() }
 }
 
+/// Spends an earned upgrade: 0 cooldown, 1 damage, 2 hits. False if it can't be picked now.
+@export("pc_pick")
+pub fn pick(app: u64, boost: u32) -> bool {
+    let b: pipe.sim.Boost = match boost { 0 => .Cooldown, 1 => .Damage, _ => .Hits }
+    std.hot.with_box_mut<App, bool>(app) { mut a => a.game.pick(b) }
+}
+
+/// Starts the next wave once every upgrade is picked.
+@export("pc_next_wave")
+pub fn next_wave(app: u64) -> bool {
+    std.hot.with_box_mut<App, bool>(app) { mut a => a.game.next_wave() }
+}
+
 /// Fills `sizes` with the model count, vertex floats and index count, then each model's first
 /// index and index count. Returns how many numbers that is.
 @export("pc_model_sizes")
@@ -93,13 +106,14 @@ pub fn status(app: u64, mut out: [f32]) -> u32 {
     defer { std.hot.box_put<App>(app, move a) }
     let p = a.game.player
     let s = p.hero.slot()
-    let phase: f32 = match a.game.phase { .Ready => 0.0, .Playing => 1.0, .Passed => 2.0, .TimedOut => 3.0 }
-    let reload = if p.charges[s] == 0 { 1.0 - p.reload[s] / p.hero.reload() } else { 1.0 }
-    let cells: [f32; 13] = [
-        phase, a.game.clock, a.game.errors_left().to_f32(), a.game.combo.to_f32(), a.game.best_combo.to_f32(),
-        s.to_f32(), p.charges[s].to_f32(), p.hero.max_charges().to_f32(), reload,
-        1.0 - p.rapid[s] / p.hero.rapid_reload(), a.game.hits_taken.to_f32(), a.game.events.to_f32(),
-        a.game.fx.live_particles().to_f32(),
+    let phase: f32 = match a.game.phase { .Ready => 0.0, .Playing => 1.0, .Cleared => 2.0, .TimedOut => 3.0 }
+    let meter = a.game.meter.to_f32() / pipe.sim.hits_to_earn(a.game.earned).to_f32()
+    let cells: [f32; 20] = [
+        phase, a.game.clock, a.game.errors_left().to_f32(), a.game.streak.to_f32(), a.game.best_streak.to_f32(),
+        s.to_f32(), p.charges[s].to_f32(), a.game.max_charges(p.hero).to_f32(), a.game.reload_progress(p.hero),
+        a.game.rapid_progress(p.hero), a.game.hits_taken.to_f32(), a.game.events.to_f32(),
+        a.game.fx.live_particles().to_f32(), a.game.wave.to_f32(), meter, a.game.owed.to_f32(),
+        a.game.boosts[0].to_f32(), a.game.boosts[1].to_f32(), a.game.boosts[2].to_f32(), a.game.total_smashed.to_f32(),
     ]
     a.game.events = 0
     for i in 0..cells.len() { out[i] = cells[i] }

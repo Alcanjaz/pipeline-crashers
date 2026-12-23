@@ -1,20 +1,21 @@
 // Loads the Blood game, feeds it input, and shows what it returns.
 import { createRenderer } from './render.js';
-import { createInput } from './input.js';
+import { createInput, onTap } from './input.js';
+import { createAudio } from './audio.js';
 
 const MAX_INSTANCES = 3200;
 const INSTANCE_FLOATS = 16;
 const MODELS = 25;
 const CAMERA_FLOATS = 36;
 // The order of the numbers from `pc_status` in src/browser.blood.
-const HUD = ['phase', 'clock', 'errors', 'combo', 'bestCombo', 'hero', 'charges', 'maxCharges', 'reload', 'rapid', 'hits', 'events', 'particles'];
-const PLAYING = 1, PASSED = 2;
+const HUD = ['phase', 'clock', 'errors', 'streak', 'bestStreak', 'hero', 'charges', 'maxCharges', 'reload', 'rapid', 'hits', 'events', 'particles', 'wave', 'meter', 'owed', 'cooldown', 'damage', 'moreHits', 'smashed'];
+const PLAYING = 1, CLEARED = 2, TIMED_OUT = 3;
 const HURT = 2, SLAM = 4;
-const ERRORS = 100;
+const LOW_CLOCK = 10;
 const HEROES = [
-  { name: 'Lin', color: 'var(--lin)', action: 'Slash', rapid: 'Dash' },
-  { name: 'Enforce', color: 'var(--enforce)', action: 'Shoot', rapid: 'Jump' },
-  { name: 'Looker', color: 'var(--looker)', action: 'Blast', rapid: 'Blink' },
+  { name: 'Lin', color: 'var(--lin)', action: 'Slash', rapid: 'Dash', hits: 4 },
+  { name: 'Enforce', color: 'var(--enforce)', action: 'Shoot', rapid: 'Jump', hits: 2 },
+  { name: 'Looker', color: 'var(--looker)', action: 'Blast', rapid: 'Blink', hits: 1 },
 ];
 
 const $ = id => document.getElementById(id);
@@ -57,6 +58,8 @@ async function loadGame() {
   return {
     models,
     start: () => wasm.pc_start(app),
+    pick: boost => !!wasm.pc_pick(app, boost),
+    nextWave: () => !!wasm.pc_next_wave(app),
     frame(dt, input, aspect, calm) {
       const count = wasm.pc_frame(app, dt, input.x, input.z, input.buttons, aspect, calm ? 1 : 0, instanceAt, instanceFloats, rangeAt, MODELS * 2, cameraAt, CAMERA_FLOATS);
       wasm.pc_status(app, statusAt, HUD.length);
@@ -74,16 +77,25 @@ function createHud() {
   const last = {};
   const changed = (key, value) => last[key] !== value && (last[key] = value, true);
   return s => {
-    if (changed('errors', s.errors)) $('errors').textContent = s.errors;
+    if (changed('errors', s.errors)) {
+      $('errors').textContent = s.errors;
+      $('errors-note').textContent = s.errors === 1 ? 'error left' : 'errors left';
+    }
     const clock = formatClock(s.clock);
     if (changed('clock', clock)) $('clock').textContent = clock;
-    if (changed('late', s.clock < 15)) $('clock').classList.toggle('late', s.clock < 15);
-    if (changed('combo', s.combo)) {
-      const combo = $('combo');
-      combo.textContent = s.combo > 2 ? `×${s.combo}` : '';
-      combo.classList.remove('bump');
-      void combo.offsetWidth;
-      combo.classList.add('bump');
+    if (changed('late', s.clock < LOW_CLOCK)) $('clock').classList.toggle('late', s.clock < LOW_CLOCK);
+    if (changed('wave', s.wave)) $('wave').textContent = `Slop wave ${s.wave}`;
+    if (changed('streak', s.streak)) {
+      const count = $('count');
+      count.textContent = s.streak > 1 ? s.streak : '';
+      count.classList.remove('bump');
+      void count.offsetWidth;
+      count.classList.add('bump');
+    }
+    if (changed('meter', s.meter)) $('meter').style.setProperty('--full', s.meter);
+    if (changed('owed', s.owed)) {
+      $('streak').classList.toggle('owed', s.owed > 0);
+      $('meter-note').textContent = s.owed ? `+${s.owed} ${s.owed === 1 ? 'upgrade' : 'upgrades'}` : 'Clean hits earn upgrades';
     }
     if (changed('hero', s.hero)) {
       const hero = HEROES[s.hero], next = HEROES[(s.hero + 1) % 3];
@@ -161,50 +173,146 @@ function fit() {
 new ResizeObserver(fit).observe(canvas);
 fit();
 
-const calm = $('calm');
-const saved = (() => { try { return localStorage.getItem('calm'); } catch { return null; } })();
-calm.checked = saved ? saved === '1' : matchMedia('(prefers-reduced-motion: reduce)').matches;
-calm.addEventListener('change', () => { try { localStorage.setItem('calm', calm.checked ? '1' : '0'); } catch { /* private mode */ } });
+const audio = createAudio();
+
+/** A tick box that is remembered on this device. */
+function setting(id, fallback, apply) {
+  const box = $(id);
+  let saved = null;
+  try { saved = localStorage.getItem(id); } catch { /* private mode */ }
+  box.checked = saved ? saved === '1' : fallback;
+  apply?.(box.checked);
+  box.addEventListener('change', () => {
+    apply?.(box.checked);
+    try { localStorage.setItem(id, box.checked ? '1' : '0'); } catch { /* private mode */ }
+  });
+  return box;
+}
+const calm = setting('calm', matchMedia('(prefers-reduced-motion: reduce)').matches);
+setting('sound', true, on => audio.setSound(on));
+setting('music', true, on => audio.setMusic(on));
+for (const kind of ['pointerup', 'keydown']) addEventListener(kind, () => audio.wake());
 
 const sideways = matchMedia('(orientation: portrait) and (pointer: coarse)');
 const touch = matchMedia('(pointer: coarse)');
 let paused = false;
-let endAt = 0;
+/** Seconds of play, not counting pauses. */
+let time = 0;
+/** When the current wave's result moves on, or 0 while fighting. */
+let moveOnAt = 0;
 
-function pause() {
-  if (body.dataset.phase !== 'play') return;
-  paused = true;
+function setPaused(on) {
+  if (on === paused || (on && body.dataset.phase === 'menu')) return;
+  paused = on;
   input.release();
-  $('paused').hidden = false;
+  audio.rest(on);
+  // The same switches serve the title screen and the pause screen.
+  if (on) $('paused').append($('settings')); else $('menu').insertBefore($('settings'), $('keys'));
+  $('paused').hidden = !on;
+  if (on) $('continue').focus({ preventScroll: true });
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
-sideways.addEventListener('change', () => { if (sideways.matches) pause(); });
-addEventListener('keydown', e => { if (e.code === 'Escape') pause(); });
-$('paused').addEventListener('click', () => { paused = false; $('paused').hidden = true; });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) { if (!paused) audio.rest(false); return; }
+  setPaused(true);
+  audio.rest(true);
+});
+sideways.addEventListener('change', () => { if (sideways.matches) setPaused(true); });
+addEventListener('keydown', e => { if (e.code === 'Escape') setPaused(!paused); });
+onTap($('pause'), () => setPaused(true));
+onTap($('continue'), () => { setPaused(false); audio.wake(); });
 
-function play() {
-  game.start();
+function announce(text) {
+  const banner = $('banner');
+  banner.textContent = text;
+  banner.classList.remove('show');
+  void banner.offsetWidth;
+  banner.classList.add('show');
+}
+
+function fight(wave) {
   input.release();
-  endAt = 0;
+  moveOnAt = 0;
+  $('upgrade').hidden = true;
   body.dataset.phase = 'play';
   document.activeElement?.blur();
+  announce(`Slop wave ${wave}`);
+  audio.play('wave');
+}
+
+function play() {
+  audio.wake();
+  game.start();
+  fight(1);
   if (touch.matches && document.documentElement.requestFullscreen) {
     // Works on Android. iPhones have no full screen for pages; there it plays inside Safari.
     document.documentElement.requestFullscreen({ navigationUI: 'hide' })
       .then(() => screen.orientation?.lock?.('landscape')).catch(() => {});
   }
 }
-$('play').addEventListener('click', play);
-$('again').addEventListener('click', play);
+onTap($('play'), play);
+onTap($('again'), play);
 
+const cards = [...document.querySelectorAll('[data-boost]')];
+let status = null;
+
+const percent = x => `${Math.round(x * 100)}%`;
+/** What each upgrade changes, now and after picking it. The numbers match src/sim.blood. */
+function describe(s) {
+  return [
+    s.cooldown >= 8 ? 'As fast as it gets' : `All cooldowns: ${percent(0.91 ** s.cooldown)} → ${percent(0.91 ** (s.cooldown + 1))}`,
+    `Every hit: ${percent(1 + s.damage * 0.3)} → ${percent(1 + (s.damage + 1) * 0.3)}`,
+    s.moreHits >= 4 ? 'As many as you can carry' : HEROES.map(h => `${h.name} ${h.hits + s.moreHits} → ${h.hits + s.moreHits + 1}`).join('\n'),
+  ];
+}
+function showUpgrades(s) {
+  if ($('upgrade').hidden) {
+    input.release();
+    body.dataset.phase = 'upgrade';
+    $('upgrade').hidden = false;
+    // A thumb still hammering the attack button must not pick a card.
+    $('cards').inert = true;
+    setTimeout(() => { $('cards').inert = false; }, 450);
+  }
+  $('upgrade-title').textContent = `Slop wave ${s.wave} cleared`;
+  $('upgrade-line').textContent = s.owed === 1 ? 'Pick an upgrade for all three heroes.' : `Pick ${s.owed} upgrades for all three heroes.`;
+  const lines = describe(s);
+  cards.forEach((card, i) => {
+    card.querySelector('span').textContent = lines[i];
+    card.disabled = (i === 0 && s.cooldown >= 8) || (i === 2 && s.moreHits >= 4);
+  });
+}
+function pick(boost) {
+  if (paused || $('cards').inert || !game.pick(boost)) return;
+  audio.play('pick');
+  status[['cooldown', 'damage', 'moreHits'][boost]]++;
+  status.owed--;
+  if (status.owed > 0) showUpgrades(status);
+  else nextWave();
+}
+cards.forEach((card, i) => onTap(card, () => pick(i)));
+addEventListener('keydown', e => {
+  const i = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
+  if (i >= 0 && body.dataset.phase === 'upgrade') pick(i);
+});
+
+function nextWave() {
+  if (game.nextWave()) fight(status.wave + 1);
+}
+
+function saveBest(wave) {
+  let best = 0;
+  try {
+    best = Number(localStorage.getItem('best-wave')) || 0;
+    if (wave > best) localStorage.setItem('best-wave', wave);
+  } catch { /* private mode */ }
+  return best;
+}
 function showEnd(s) {
-  const won = s.phase === PASSED;
-  $('end-title').textContent = won ? 'Build passed' : 'CI timed out';
-  $('end-line').textContent = won
-    ? `Every error smashed with ${formatClock(s.clock)} left.`
-    : `${s.errors} ${s.errors === 1 ? 'error' : 'errors'} still in the build.`;
-  $('end-smashed').textContent = ERRORS - s.errors;
-  $('end-combo').textContent = `×${s.bestCombo}`;
+  const best = saveBest(s.wave);
+  $('end-line').textContent = `You reached slop wave ${s.wave}. ${s.wave > best ? 'That is your best run yet.' : `Your best is wave ${best}.`}`;
+  $('end-smashed').textContent = s.smashed;
+  $('end-streak').textContent = s.bestStreak;
+  $('end-upgrades').textContent = s.cooldown + s.damage + s.moreHits;
   $('end-hits').textContent = s.hits;
   $('title-card').hidden = true;
   $('end-card').hidden = false;
@@ -213,7 +321,7 @@ function showEnd(s) {
 }
 
 function signFor(s, corruption) {
-  if (s.phase === PASSED) return ['BUILD PASSED', ['lint ....... ok', 'types ...... ok', 'lookup ..... ok', '> deploying'], false];
+  if (s.phase === CLEARED) return ['BUILD PASSED', ['lint ....... ok', 'types ...... ok', 'lookup ..... ok', '> more slop inbound'], false];
   const hot = corruption > 0.75;
   return [hot ? 'LOST CONTACT' : 'RUNNER 04', [`lint ... ${Math.ceil(s.errors * 0.6)} err`, `types .. ${Math.floor(s.errors * 0.4)} err`, `lookup . ${hot ? '??' : '...'}`, hot ? '> breach in runner' : '> fix or time out'], hot];
 }
@@ -227,33 +335,51 @@ function showStats(now, ms, work, frame) {
   if (now - stats.shown < 500) return;
   stats.shown = now;
   const mean = stats.times.reduce((a, b) => a + b, 0) / stats.times.length;
-  $('stats').textContent = `${(1000 / mean).toFixed(0)} fps  worst ${Math.max(...stats.times).toFixed(0)} ms  script ${stats.work.toFixed(1)} ms  ${canvas.width}x${canvas.height}  ${frame.count} things  ${frame.status.particles} particles  ${renderer.calls} draws`;
+  $('stats').textContent = `${(1000 / mean).toFixed(0)} fps  worst ${Math.max(...stats.times).toFixed(0)} ms  script ${stats.work.toFixed(1)} ms  ${canvas.width}x${canvas.height}  ${frame.count} things  ${frame.status.particles} particles  ${renderer.calls} draws  sound ${audio.state.context} ${audio.state.voices}`;
+  window.pipeCrashersAudio = audio;
 }
 
 const IDLE = { x: 0, z: 0, buttons: 0 };
+let lastSecond = 0;
+let lastMood = -1;
 let last = performance.now();
 function tick(now) {
   requestAnimationFrame(tick);
   const ms = now - last;
   last = now;
   if (paused || sideways.matches) return;
+  time += Math.min(ms, 50) / 1000;
   const began = performance.now();
   const playing = body.dataset.phase === 'play';
   // A long stall slows the game down instead of skipping ahead.
-  const frame = game.frame(Math.min(ms, 50) / 1000, playing && !endAt ? input.read() : IDLE, aspect, calm.checked);
-  const s = frame.status;
+  const frame = game.frame(Math.min(ms, 50) / 1000, playing && !moveOnAt ? input.read() : IDLE, aspect, calm.checked);
+  const s = status = frame.status;
   renderer.setSign(...signFor(s, frame.camera[19]));
   renderer.render(frame.instances, frame.ranges, frame.camera, calm.checked);
+  audio.react(s.events, s.streak);
   if (playing) {
     updateHud(s);
+    const second = Math.ceil(s.clock);
+    if (s.phase === PLAYING && second <= LOW_CLOCK && second !== lastSecond) audio.play('tick', 1, second <= 3 ? 1.5 : 1);
+    lastSecond = second;
     if (!calm.checked && navigator.vibrate) {
       if (s.events & HURT) navigator.vibrate(60);
       else if (s.events & SLAM) navigator.vibrate(25);
     }
-    // Let the last smash land before the result covers it.
-    if (s.phase !== PLAYING && !endAt) endAt = now + 1400;
-    if (endAt && now >= endAt) showEnd(s);
+    // Let the last smash land before moving on.
+    if (s.phase !== PLAYING && !moveOnAt) {
+      moveOnAt = time + (s.phase === CLEARED ? 1 : 1.4);
+      audio.play(s.phase === CLEARED ? 'cleared' : 'over');
+    }
+    if (moveOnAt && time >= moveOnAt) {
+      if (s.phase === TIMED_OUT) showEnd(s);
+      else if (s.owed > 0) showUpgrades(s);
+      else nextWave();
+    }
   }
+  const danger = playing && s.phase === PLAYING && s.clock < LOW_CLOCK;
+  const mood = !playing || s.phase !== PLAYING ? 0 : danger ? 1 : Math.min(1, 0.3 + 0.12 * (s.wave - 1));
+  if (mood !== lastMood) audio.setMood(lastMood = mood, danger);
   pacer.add(ms);
   if (stats) showStats(now, ms, performance.now() - began, frame);
 }

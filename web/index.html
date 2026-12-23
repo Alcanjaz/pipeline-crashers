@@ -20,10 +20,11 @@
 <div id="stick-zone" aria-hidden="true"><div id="stick"><i></i></div></div>
 
 <div id="hud">
-  <div class="left"><small>Errors left</small><b id="errors">100</b></div>
-  <div id="combo" aria-hidden="true"></div>
-  <div class="right"><small>CI timeout</small><b id="clock">1:30</b></div>
+  <div class="left"><small id="wave">Slop wave 1</small><b id="errors">20</b><small id="errors-note">errors left</small></div>
+  <div id="streak"><b id="count" aria-hidden="true"></b><span id="meter"><i></i></span><small id="meter-note">Clean hits earn upgrades</small></div>
+  <div class="right"><small>CI timeout</small><b id="clock">0:45</b><button id="pause" type="button" aria-label="Pause"><i></i><i></i></button></div>
 </div>
+<div id="banner" role="status"></div>
 
 <div id="pad">
   <button id="swap" type="button"><span id="swap-name">Enforce</span><small>Swap</small></button>
@@ -34,29 +35,47 @@
 <main id="menu">
   <section id="title-card">
     <h1 data-text="Pipe Crashers">Pipe Crashers</h1>
-    <p>Smash every error before the CI times out.</p>
+    <p>Smash endless slop waves before the CI times out.<br>Land hits without getting hurt to earn upgrades.</p>
     <button class="go" id="play" type="button" disabled>Loading</button>
     <ul>
-      <li style="--c:var(--lin)"><b>Lin</b> 4 fast slashes. Dashes through enemies.</li>
-      <li style="--c:var(--enforce)"><b>Enforce</b> 2 huge shots, then reloads. Jumps to launch them.</li>
+      <li style="--c:var(--lin)"><b>Lin</b> Fast slashes. Dashes through enemies.</li>
+      <li style="--c:var(--enforce)"><b>Enforce</b> Huge shots, slow reload. Jumps to launch them.</li>
       <li style="--c:var(--looker)"><b>Looker</b> Slow. Blasts a whole line. Blinks away.</li>
     </ul>
   </section>
   <section id="end-card" hidden>
-    <h2 id="end-title"></h2>
+    <h2>CI timed out</h2>
     <p id="end-line"></p>
     <dl>
       <div><dt>Smashed</dt><dd id="end-smashed"></dd></div>
-      <div><dt>Best combo</dt><dd id="end-combo"></dd></div>
+      <div><dt>Best clean streak</dt><dd id="end-streak"></dd></div>
+      <div><dt>Upgrades</dt><dd id="end-upgrades"></dd></div>
       <div><dt>Hits taken</dt><dd id="end-hits"></dd></div>
     </dl>
     <button class="go" id="again" type="button">Run again</button>
   </section>
-  <label id="calm-row"><input type="checkbox" id="calm"> Reduce flashing and shake</label>
-  <p id="keys">Move: WASD or arrows. Attack: J or Space. Rapid move: K or Shift. Swap: L or Q.</p>
+  <div id="settings">
+    <label><input type="checkbox" id="sound" checked> Sound</label>
+    <label><input type="checkbox" id="music" checked> Music</label>
+    <label><input type="checkbox" id="calm"> Reduce flashing and shake</label>
+  </div>
+  <p id="keys">Move: WASD or arrows. Attack: J or Space. Rapid move: K or Shift. Swap: L or Q. Pause: Esc.</p>
 </main>
 
-<button id="paused" type="button" hidden><b>Paused</b><span>Tap to continue</span></button>
+<section id="upgrade" aria-labelledby="upgrade-title" hidden>
+  <h2 id="upgrade-title"></h2>
+  <p id="upgrade-line" role="status"></p>
+  <div id="cards" class="cards">
+    <button type="button" data-boost="0"><b>Less cooldown</b><span></span></button>
+    <button type="button" data-boost="1"><b>More damage</b><span></span></button>
+    <button type="button" data-boost="2"><b>More hits</b><span></span></button>
+  </div>
+</section>
+
+<section id="paused" hidden>
+  <h2>Paused</h2>
+  <button class="go" id="continue" type="button">Continue</button>
+</section>
 <div id="rotate"><b>Turn your phone sideways</b></div>
 <pre id="stats" hidden></pre>
 <div id="problem" role="alert" hidden></div>

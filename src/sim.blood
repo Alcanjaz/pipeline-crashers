@@ -1,13 +1,13 @@
-/// The rules: three heroes, their moves, the errors they smash, and the CI clock.
+/// The rules: three heroes, their moves, the slop waves they smash, and the CI clock.
 namespace pipe.sim
 
-pub const RUN_SECONDS: f32 = 90.0
-pub const ERRORS: u32 = 100
+/// Every wave gets a fresh CI clock.
+pub const WAVE_SECONDS: f32 = 45.0
 /// CI time lost when an error hits the hero.
 pub const HIT_COST: f32 = 5.0
 priv const MAX_FOES: u64 = 16
 
-@derive(Copy, Eq) pub enum Phase { Ready, Playing, Passed, TimedOut }
+@derive(Copy, Eq) pub enum Phase { Ready, Playing, Cleared, TimedOut }
 @derive(Copy, Eq) pub enum Hero { Lin, Enforce, Looker }
 @derive(Copy, Eq) pub enum Kind { Mite, Bug, Block, Smell }
 @derive(Copy, Eq) pub enum Move { Run, Drop, Cut, Dash, Shoot, Jump, Charge, Beam, Blink }
@@ -19,7 +19,7 @@ pub fn Hero.speed(h: Hero) -> f32 { match h { .Lin => 7.0, .Enforce => 4.6, .Loo
 /// How many attacks a hero has before the cooldown.
 pub fn Hero.max_charges(h: Hero) -> u32 { match h { .Lin => 4, .Enforce => 2, .Looker => 1 } }
 /// Seconds to get every attack back.
-pub fn Hero.reload(h: Hero) -> f32 { match h { .Lin => 1.0, .Enforce => 1.9, .Looker => 2.2 } }
+pub fn Hero.reload(h: Hero) -> f32 { match h { .Lin => 1.0, .Enforce => 1.9, .Looker => 2.5 } }
 /// Seconds before the rapid move is ready again.
 pub fn Hero.rapid_reload(h: Hero) -> f32 { match h { .Lin => 2.0, .Enforce => 6.0, .Looker => 4.0 } }
 pub fn Hero.color(h: Hero) -> u32 { match h { .Lin => 0xff9a2e, .Enforce => 0x35d0ff, .Looker => 0xff4fc0 } }
@@ -36,6 +36,20 @@ pub fn damage_factor(h: Hero, k: Kind) -> f32 {
 pub fn Kind.health(k: Kind) -> f32 { match k { .Mite => 1.0, .Bug => 2.5, .Block => 6.0, .Smell => 4.0 } }
 pub fn Kind.size(k: Kind) -> f32 { match k { .Mite => 0.62, .Bug => 1.1, .Block => 1.2, .Smell => 1.05 } }
 priv fn Kind.speed(k: Kind) -> f32 { match k { .Mite => 2.8, .Bug => 1.9, .Block => 1.2, .Smell => 1.5 } }
+
+/// How many errors a wave holds. The first wave is 1.
+pub fn wave_errors(wave: u32) -> u32 { 14 + wave * 6 }
+/// How much tougher each error is in a wave.
+pub fn wave_toughness(wave: u32) -> f32 { std.f32.pow(1.1, wave.to_f32() - 1.0) }
+
+/// What the player can improve between waves. Every hero gets it.
+@derive(Copy, Eq) pub enum Boost { Cooldown, Damage, Hits }
+
+pub fn Boost.slot(b: Boost) -> u64 { match b { .Cooldown => 0, .Damage => 1, .Hits => 2 } }
+pub fn Boost.max_level(b: Boost) -> u32 { match b { .Cooldown => 8, .Damage => 99, .Hits => 4 } }
+
+/// Hits in a row without being hurt that earn the next upgrade.
+pub fn hits_to_earn(earned: u32) -> u32 { 15 + earned * 5 }
 
 /// What the player is asking for this frame.
 @derive(Copy)
@@ -78,13 +92,20 @@ pub struct Player {
 pub struct Game {
     phase: Phase = .Ready
     now: f32 = 0.0
-    clock: f32 = RUN_SECONDS
+    clock: f32 = WAVE_SECONDS
+    wave: u32 = 1
     player: Player
     foes: Vec<Foe>
     fx: pipe.fx.Fx
     rng: pipe.rng.Rng
-    spawned: u32 = 0, smashed: u32 = 0
-    combo: u32 = 0, best_combo: u32 = 0, combo_left: f32 = 0.0, hits_taken: u32 = 0
+    /// Errors sent and smashed in this wave, and smashed in the whole run.
+    spawned: u32 = 0, smashed: u32 = 0, total_smashed: u32 = 0
+    /// Hits landed since the hero was last hurt.
+    streak: u32 = 0, best_streak: u32 = 0, hits_taken: u32 = 0
+    /// Hits towards the next upgrade, upgrades earned so far, and how many are still to be picked.
+    meter: u32 = 0, earned: u32 = 0, owed: u32 = 0
+    /// Upgrade levels, by [[Boost.slot]].
+    boosts: [u32; 3] = [0, 0, 0]
     spawn_wait: f32 = 0.0
     /// 0 is a clean room, 1 is fully overrun. Follows the errors left and the clock.
     corruption: f32 = 0.6
@@ -98,6 +119,25 @@ pub const EVENT_SMASH: u32 = 1
 pub const EVENT_HURT: u32 = 2
 pub const EVENT_SLAM: u32 = 4
 pub const EVENT_SWAP: u32 = 8
+pub const EVENT_SLASH: u32 = 16
+pub const EVENT_SHOT: u32 = 32
+pub const EVENT_JUMP: u32 = 64
+pub const EVENT_CHARGE: u32 = 128
+pub const EVENT_BEAM: u32 = 256
+pub const EVENT_BLINK: u32 = 512
+pub const EVENT_DASH: u32 = 1024
+/// A hit that did not smash.
+pub const EVENT_CHIP: u32 = 2048
+/// The streak meter filled up.
+pub const EVENT_EARNED: u32 = 4096
+/// The hero in play has every attack back.
+pub const EVENT_RELOADED: u32 = 8192
+/// A large error was smashed.
+pub const EVENT_BIG_SMASH: u32 = 16384
+/// An error is about to strike.
+pub const EVENT_ALERT: u32 = 32768
+/// Lin's last and hardest slash.
+pub const EVENT_FINISHER: u32 = 65536
 
 pub fn Game.new(seed: u32) -> Game {
     Game {
@@ -108,16 +148,20 @@ pub fn Game.new(seed: u32) -> Game {
 
 /// Starts a fresh run.
 pub fn Game.start(mut g: Game) {
-    g.phase = .Playing
-    g.clock = RUN_SECONDS
     g.player = Player {}
+    g.wave = 1
+    g.boosts = [0, 0, 0]
+    g.total_smashed = 0
+    g.streak = 0
+    g.best_streak = 0
+    g.meter = 0
+    g.earned = 0
+    g.owed = 0
+    g.begin_wave()
     g.foes.clear()
     g.fx.clear()
     g.spawned = 0
     g.smashed = 0
-    g.combo = 0
-    g.best_combo = 0
-    g.combo_left = 0.0
     g.hits_taken = 0
     g.spawn_wait = 0.4
     g.corruption = 0.6
@@ -127,7 +171,66 @@ pub fn Game.start(mut g: Game) {
     g.events = 0
 }
 
-pub fn Game.errors_left(g: Game) -> u32 { ERRORS - g.smashed }
+pub fn Game.errors_left(g: Game) -> u32 { wave_errors(g.wave) - g.smashed }
+
+/// Starts the wave in `g.wave` with a full clock and every move ready.
+priv fn Game.begin_wave(mut g: Game) {
+    g.phase = .Playing
+    g.clock = WAVE_SECONDS
+    g.spawned = 0
+    g.smashed = 0
+    // A moment to read which wave this is.
+    g.spawn_wait = 0.9
+    let heroes: [Hero; 3] = [.Lin, .Enforce, .Looker]
+    for h in heroes {
+        g.player.charges[h.slot()] = g.max_charges(h)
+        g.player.reload[h.slot()] = 0.0
+        g.player.rapid[h.slot()] = 0.0
+    }
+}
+
+/// Goes on after a cleared wave. Waits until every earned upgrade is picked.
+pub fn Game.next_wave(mut g: Game) -> bool {
+    if !(g.phase is .Cleared) || g.owed > 0 { return false }
+    g.wave += 1
+    g.begin_wave()
+    true
+}
+
+/// Spends one earned upgrade. Only between waves.
+pub fn Game.pick(mut g: Game, b: Boost) -> bool {
+    if !(g.phase is .Cleared) || g.owed == 0 || g.boosts[b.slot()] >= b.max_level() { return false }
+    g.owed -= 1
+    g.boosts[b.slot()] += 1
+    true
+}
+
+/// How much of its normal length every cooldown lasts.
+pub fn Game.cooldown_scale(g: Game) -> f32 { std.f32.pow(0.91, g.boosts[0].to_f32()) }
+pub fn Game.damage_scale(g: Game) -> f32 { 1.0 + 0.3 * g.boosts[1].to_f32() }
+pub fn Game.max_charges(g: Game, h: Hero) -> u32 { h.max_charges() + g.boosts[2] }
+/// How close a hero's attacks are to coming back, from 0 to 1.
+pub fn Game.reload_progress(g: Game, h: Hero) -> f32 {
+    if g.player.charges[h.slot()] > 0 { return 1.0 }
+    1.0 - g.player.reload[h.slot()] / (h.reload() * g.cooldown_scale())
+}
+/// How close a hero's rapid move is to coming back, from 0 to 1.
+pub fn Game.rapid_progress(g: Game, h: Hero) -> f32 {
+    std.f32.clamp(1.0 - g.player.rapid[h.slot()] / (h.rapid_reload() * g.cooldown_scale()), 0.0, 1.0)
+}
+
+/// Counts a landed hit towards the streak and the next upgrade.
+priv fn Game.count_hit(mut g: Game) {
+    g.streak += 1
+    g.best_streak = std.num.max(g.best_streak, g.streak)
+    g.meter += 1
+    if g.meter >= hits_to_earn(g.earned) {
+        g.meter = 0
+        g.earned += 1
+        g.owed += 1
+        g.events |= EVENT_EARNED
+    }
+}
 
 /// Advances the game by one frame. Long frames are split so fast moves can't skip enemies.
 pub fn Game.tick(mut g: Game, frame: f32, input: Input) {
@@ -157,14 +260,12 @@ priv fn Game.step(mut g: Game, dt: f32) {
     g.action_wish -= dt
     g.rapid_wish -= dt
     g.swap_wish -= dt
-    g.combo_left -= dt
-    if g.combo_left <= 0.0 { g.combo = 0 }
     if g.phase is .Playing {
         g.clock -= dt
         g.spawn(dt)
         g.step_player(dt)
         g.step_foes(dt)
-        if g.smashed >= ERRORS { g.finish(.Passed) }
+        if g.smashed >= wave_errors(g.wave) { g.finish(.Cleared) }
         else if g.clock <= 0.0 {
             g.clock = 0.0
             g.finish(.TimedOut)
@@ -182,17 +283,17 @@ priv fn Game.finish(mut g: Game, phase: Phase) {
     g.player.y = 0.0
     g.player.vx = 0.0
     g.player.vz = 0.0
-    if phase is .Passed { g.foes.clear() }
+    if phase is .Cleared { g.foes.clear() }
 }
 
 priv fn Game.corruption_goal(g: Game) -> f32 {
     match g.phase {
         .Ready => 0.55,
-        .Passed => 0.0,
+        .Cleared => 0.0,
         .TimedOut => 1.0,
         .Playing => {
-            let left = g.errors_left().to_f32() / ERRORS.to_f32()
-            0.08 + left * 0.5 + (1.0 - g.clock / RUN_SECONDS) * 0.42
+            let left = g.errors_left().to_f32() / wave_errors(g.wave).to_f32()
+            0.08 + left * 0.5 + (1.0 - g.clock / WAVE_SECONDS) * 0.42
         },
     }
 }
@@ -201,17 +302,17 @@ priv fn Game.corruption_goal(g: Game) -> f32 {
 
 priv fn Game.spawn(mut g: Game, dt: f32) {
     g.spawn_wait -= dt
-    let gone = RUN_SECONDS - g.clock
-    let crowd = std.num.min(MAX_FOES, 7 + (gone / 9.0).to_u64())
-    if g.spawn_wait > 0.0 || g.spawned >= ERRORS || g.foes.len() >= crowd { return }
+    let gone = WAVE_SECONDS - g.clock
+    let crowd = std.num.min(MAX_FOES, 6 + g.wave.to_u64() + (gone / 9.0).to_u64())
+    if g.spawn_wait > 0.0 || g.spawned >= wave_errors(g.wave) || g.foes.len() >= crowd { return }
     g.spawn_wait = 0.22
     let roll = g.rng.unit()
     // Starts with bugs for Lin, then mixes in what Enforce and Looker are better at.
-    let kind: Kind = if g.spawned < 12 { if roll < 0.6 { .Mite } else { .Bug } }
+    let kind: Kind = if g.wave == 1 && g.spawned < 12 { if roll < 0.6 { .Mite } else { .Bug } }
         else if roll < 0.27 { .Mite } else if roll < 0.56 { .Bug } else if roll < 0.78 { .Block } else { .Smell }
     g.spawned += 1
     g.foes.push(Foe {
-        kind, hp: kind.health()
+        kind, hp: kind.health() * wave_toughness(g.wave)
         x: pipe.room.BREACH_X + g.rng.range(-0.7, 0.7), y: g.rng.range(0.2, 1.2), z: -3.4
         vx: g.rng.range(-6.0, 5.0), vy: g.rng.range(2.0, 5.0), vz: g.rng.range(4.0, 8.0)
         rest: g.rng.range(0.6, 1.6)
@@ -224,10 +325,10 @@ priv fn Player.can_be_hit(p: Player) -> bool {
 
 priv fn Game.step_foes(mut g: Game, dt: f32) {
     let attackers: u32 = 0
-    let gone = RUN_SECONDS - g.clock
-    let max_attackers: u32 = if gone < 12.0 { 2 } else { 3 }
-    // Errors get faster as the run goes on.
-    let hurry = 1.15 + 0.45 * gone / RUN_SECONDS
+    let gone = WAVE_SECONDS - g.clock
+    let max_attackers: u32 = if g.wave == 1 { 2 } else if g.wave < 6 { 3 } else { 4 }
+    // Errors get faster within a wave, and from wave to wave.
+    let hurry = 1.0 + 0.3 * gone / WAVE_SECONDS + std.f32.min(0.8, 0.07 * g.wave.to_f32())
     for f in g.foes { if f.windup > 0.0 { attackers += 1 } }
     for i in 0..g.foes.len() {
         let f: Foe = g.foes[i]
@@ -256,6 +357,7 @@ priv fn Game.step_foes(mut g: Game, dt: f32) {
             }
             if grounded && f.rest <= 0.0 && f.age > 0.8 && d < reach - 0.15 && attackers < max_attackers {
                 f.windup = 0.001
+                g.events |= EVENT_ALERT
                 attackers += 1
             }
         }
@@ -291,7 +393,8 @@ priv fn Game.step_foes(mut g: Game, dt: f32) {
 priv fn Game.hurt_player(mut g: Game, ux: f32, uz: f32) {
     g.clock = std.f32.max(0.0, g.clock - HIT_COST)
     g.hits_taken += 1
-    g.combo = 0
+    g.streak = 0
+    g.meter = 0
     g.player.safe = 1.3
     g.player.vx += ux * 11.0
     g.player.vz += uz * 11.0
@@ -305,7 +408,9 @@ priv fn Game.hurt_player(mut g: Game, ux: f32, uz: f32) {
 priv fn Game.strike(mut g: Game, i: u64, power: f32, ux: f32, uz: f32, force: f32, lift: f32) {
     let f: Foe = g.foes[i]
     if f.hp <= 0.0 || f.age < 0.15 { return }
-    f.hp -= power * damage_factor(g.player.hero, f.kind)
+    f.hp -= power * damage_factor(g.player.hero, f.kind) * g.damage_scale()
+    // One blast is one hit on each error, however long it burns.
+    if !(g.player.act is .Beam && g.player.beat > 1) { g.count_hit() }
     f.flash = 0.08
     f.windup = 0.0
     f.rest = std.f32.max(f.rest, 0.3)
@@ -316,12 +421,12 @@ priv fn Game.strike(mut g: Game, i: u64, power: f32, ux: f32, uz: f32, force: f3
     let at = math.Vec3.new(f.x, f.y + 0.6 * f.kind.size(), f.z)
     if f.hp <= 0.0 {
         g.smashed += 1
-        g.combo += 1
-        g.combo_left = 1.8
-        g.best_combo = std.num.max(g.best_combo, g.combo)
-        g.events |= EVENT_SMASH
+        g.total_smashed += 1
+        g.events |= if f.kind is .Block | .Smell { EVENT_SMASH | EVENT_BIG_SMASH } else { EVENT_SMASH }
         g.fx.shatter(at, math.Vec2.new(ux, uz), force, f.kind.size(), f.kind is .Smell)
-    } else { g.fx.chip(at, math.Vec2.new(ux, uz), pipe.fx.Tint.hex(g.player.hero.color(), 1.7)) }
+    } else {
+        g.events |= EVENT_CHIP
+        g.fx.chip(at, math.Vec2.new(ux, uz), pipe.fx.Tint.hex(g.player.hero.color(), 1.7)) }
 }
 
 priv fn Game.clear_smashed(mut g: Game) { g.foes.retain { f => f.hp > 0.0 } }
@@ -407,7 +512,7 @@ priv fn Game.spend_charge(mut g: Game) {
     let s = g.player.hero.slot()
     g.player.charges[s] -= 1
     g.player.idle[s] = 0.0
-    if g.player.charges[s] == 0 { g.player.reload[s] = g.player.hero.reload() }
+    if g.player.charges[s] == 0 { g.player.reload[s] = g.player.hero.reload() * g.cooldown_scale() }
 }
 
 priv fn Game.cool_down(mut g: Game, dt: f32) {
@@ -419,11 +524,12 @@ priv fn Game.cool_down(mut g: Game, dt: f32) {
             g.player.reload[s] -= dt
             if g.player.reload[s] <= 0.0 {
                 g.player.reload[s] = 0.0
-                g.player.charges[s] = h.max_charges()
+                g.player.charges[s] = g.max_charges(h)
+                if h == g.player.hero { g.events |= EVENT_RELOADED }
             }
-        } else if g.player.charges[s] < h.max_charges() {
+        } else if g.player.charges[s] < g.max_charges(h) {
             g.player.idle[s] += dt
-            if g.player.idle[s] > h.reload() { g.player.charges[s] = h.max_charges() }
+            if g.player.idle[s] > h.reload() * g.cooldown_scale() { g.player.charges[s] = g.max_charges(h) }
         }
     }
     g.player.swap_wait -= dt
@@ -498,29 +604,35 @@ priv fn Game.start_action(mut g: Game) {
             g.assist(6.0)
             g.begin(.Shoot)
         },
-        .Looker => g.begin(.Charge),
+        .Looker => {
+            g.events |= EVENT_CHARGE
+            g.begin(.Charge)
+        },
     }
 }
 
 priv fn Game.start_rapid(mut g: Game, steering: bool) {
     g.rapid_wish = 0.0
     let hero = g.player.hero
-    g.player.rapid[hero.slot()] = hero.rapid_reload()
+    g.player.rapid[hero.slot()] = hero.rapid_reload() * g.cooldown_scale()
     if hero is .Lin {
         g.set_landing(5.4)
+        g.events |= EVENT_DASH
         g.begin(.Dash)
     } else if hero is .Enforce {
         g.set_landing(if steering { 4.2 } else { 0.0 })
+        g.events |= EVENT_JUMP
         g.begin(.Jump)
     } else {
         g.set_landing(5.0)
+        g.events |= EVENT_BLINK
         g.begin(.Blink)
     }
 }
 
 priv const CUT_BEAT: f32 = 0.125
 
-/// One slash per charge. Holding the button chains them; the fourth hits hardest.
+/// One slash per charge. Holding the button chains them; the last one hits hardest.
 priv fn Game.step_cut(mut g: Game) {
     if g.player.beat == 0 {
         g.player.beat = 1
@@ -530,7 +642,8 @@ priv fn Game.step_cut(mut g: Game) {
         let (ux, uz) = std.f32.sin_cos(g.player.aim)
         g.player.x += ux * 0.35
         g.player.z += uz * 0.35
-        let tilt: f32 = match left { 4 => -0.9, 3 => -2.1, 2 => -1.2, _ => -1.57 }
+        g.events |= if last { EVENT_FINISHER } else { EVENT_SLASH }
+        let tilt: f32 = match left % 4 { 0 => -0.9, 3 => -2.1, 2 => -1.2, _ => -1.57 }
         g.fx.flash(pipe.fx.Flash {
             model: .Arc
             place: at_yaw(g.player.x + ux * 0.4, 1.2, g.player.z + uz * 0.4, g.player.aim - 1.570_796_4).mul(math.Mat4.from_rotation_x(tilt))
@@ -576,6 +689,7 @@ priv fn Game.step_shoot(mut g: Game) {
         let p = g.player
         let (ux, uz) = std.f32.sin_cos(p.aim)
         g.player.recoil = 1.0
+        g.events |= EVENT_SHOT
         g.player.vx -= ux * 6.0
         g.player.vz -= uz * 6.0
         let mx = p.x + ux * 2.3
@@ -653,6 +767,7 @@ priv fn Game.fire_beam(mut g: Game) {
     g.assist(10.0)
     g.spend_charge()
     g.begin(.Beam)
+    g.events |= EVENT_BEAM
     let (ux, uz) = std.f32.sin_cos(g.player.aim)
     g.fx.impact(math.Vec3.new(g.player.x + ux * 2.0, 1.5, g.player.z + uz * 2.0), 0.85, pipe.fx.Tint.hex(0xff4fc0, 1.0))
 }
@@ -663,7 +778,7 @@ priv fn Game.step_beam(mut g: Game) {
     let due = std.num.min(4u32, 1 + (g.player.t / 0.1).to_u32())
     while g.player.beat < due {
         g.player.beat += 1
-        g.pierce(11.0, 0.7, 1.3, 5.0, 2.0, 0.0)
+        g.pierce(11.0, 0.7, 1.15, 5.0, 2.0, 0.0)
         let (ux, uz) = std.f32.sin_cos(g.player.aim)
         for _ in 0..8u32 {
             let u = g.rng.range(1.5, 9.0)
