@@ -6,6 +6,6 @@
 *.exp
 *.o
 *.obj
-/pipeline_game
+/pipeline_crashers
 /web/pipe.wasm
 .wrangler/

@@ -1,5 +1,5 @@
 Package {
-    name: "pipeline_game"
+    name: "pipeline_crashers"
     version: "0.1.0"
     src: "src"
     deps: [Dep { name: "math", source: .Blood, caps: [] }]
