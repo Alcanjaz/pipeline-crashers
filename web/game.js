@@ -274,7 +274,7 @@ function showUpgrades(s) {
     $('cards').inert = true;
     setTimeout(() => { $('cards').inert = false; }, 450);
   }
-  $('upgrade-title').textContent = `Slop wave ${s.wave} cleared`;
+  $('upgrade-title').textContent = $('upgrade-title').dataset.text = `Slop wave ${s.wave} cleared`;
   $('upgrade-line').textContent = s.owed === 1 ? 'Pick an upgrade for all three heroes.' : `Pick ${s.owed} upgrades for all three heroes.`;
   const lines = describe(s);
   cards.forEach((card, i) => {

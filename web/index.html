@@ -23,6 +23,7 @@
 <meta property="og:image:alt" content="Lin, Enforce and Looker fighting glitchy red bugs, above the title Pipe Crashers">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="style.css">
+<link rel="preload" href="fonts/grenze-gotisch-800.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="pipe.wasm" as="fetch" type="application/wasm" crossorigin>
 </head>
 <body data-phase="loading">
@@ -49,13 +50,13 @@
     <p>Smash endless slop waves before the CI times out.<br>Land hits without getting hurt to earn upgrades.</p>
     <button class="go" id="play" type="button" disabled>Loading</button>
     <ul>
-      <li style="--c:var(--lin)"><b>Lin</b> Fast slashes. Dashes through enemies.</li>
-      <li style="--c:var(--enforce)"><b>Enforce</b> Huge shots, slow reload. Jumps to launch them.</li>
-      <li style="--c:var(--looker)"><b>Looker</b> Slow. Blasts a whole line. Blinks away.</li>
+      <li style="--c:var(--lin)"><b>Lin</b> <span>Fast slashes. Dashes through enemies.</span></li>
+      <li style="--c:var(--enforce)"><b>Enforce</b> <span>Huge shots, slow reload. Jumps to launch them.</span></li>
+      <li style="--c:var(--looker)"><b>Looker</b> <span>Slow. Blasts a whole line. Blinks away.</span></li>
     </ul>
   </section>
   <section id="end-card" hidden>
-    <h2>CI timed out</h2>
+    <h2 data-text="CI timed out">CI timed out</h2>
     <p id="end-line"></p>
     <dl>
       <div><dt>Smashed</dt><dd id="end-smashed"></dd></div>
@@ -84,7 +85,7 @@
 </section>
 
 <section id="paused" hidden>
-  <h2>Paused</h2>
+  <h2 data-text="Paused">Paused</h2>
   <button class="go" id="continue" type="button">Continue</button>
 </section>
 <div id="rotate"><b>Turn your phone sideways</b></div>
