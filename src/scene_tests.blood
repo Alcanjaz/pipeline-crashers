@@ -1,0 +1,80 @@
+namespace pipe.scene.tests
+
+priv fn count(s: pipe.scene.Scene, m: pipe.models.Model) -> u64 { s.lists[m.id()].len() / pipe.scene.FLOATS_PER_INSTANCE }
+
+test "every model id points at its own mesh, and all meshes are sound" {
+    let all = pipe.models.build_all()
+    assert all.len() == pipe.models.COUNT
+    assert pipe.models.Model.Screen.id() == pipe.models.COUNT - 1
+    for m in all {
+        assert m.vertex_count() > 0
+        assert m.tris.len() % 3 == 0
+        for i in m.tris { assert i.to_u64() < m.vertex_count() }
+        for v in m.verts { assert std.f32.is_finite(v) }
+    }
+}
+
+test "solid shapes have outward faces" {
+    let white = pipe.mesh.Paint { r: 1.0, g: 1.0, b: 1.0 }
+    let origin = math.Mat4.IDENTITY
+    let m = pipe.mesh.Mesh.new()
+    m.cuboid(origin, 1.0, 2.0, 3.0, 0.1, white)
+    m.ball(origin, 0.5, white)
+    m.tube(origin, 0.3, 0.6, 1.0, 12, white)
+    let bad: u64 = 0
+    let i: u64 = 0
+    while i < m.tris.len() {
+        let a = corner(m, m.tris[i])
+        let b = corner(m, m.tris[i + 1])
+        let c = corner(m, m.tris[i + 2])
+        let n = b.sub(a).cross(c.sub(a))
+        if n.dot(a.add(b).add(c)) < -0.000_01 { bad += 1 }
+        i += 3
+    }
+    assert bad == 0
+}
+
+priv fn corner(m: pipe.mesh.Mesh, i: u32) -> math.Vec3 {
+    let k = i.to_u64() * pipe.mesh.FLOATS_PER_VERTEX
+    math.Vec3.new(m.verts[k], m.verts[k + 1], m.verts[k + 2])
+}
+
+test "only the hero in play is in the room" {
+    let g = pipe.sim.Game.new(5)
+    let s = pipe.scene.Scene.new()
+    g.start()
+    s.build(g, 0.016, 1.8, false)
+    assert count(s, .LinBody) == 1
+    assert count(s, .EnforceBody) == 0
+    assert count(s, .LookerBody) == 0
+}
+
+test "the busiest frame fits in the instance buffer" {
+    let g = pipe.sim.Game.new(5)
+    let s = pipe.scene.Scene.new()
+    g.start()
+    g.corruption = 1.0
+    for _ in 0..40u32 { g.fx.shatter(math.Vec3.new(1.0, 0.6, 0.0), math.Vec2.new(1.0, 0.0), 8.0, 1.2, false) }
+    s.build(g, 0.016, 2.2, false)
+    let total: u64 = 0
+    for l in s.lists { total += l.len() / pipe.scene.FLOATS_PER_INSTANCE }
+    dbg("busiest frame: ${total} instances")
+    assert total <= pipe.scene.MAX_INSTANCES
+}
+
+test "calm mode keeps the camera nearly still through a big hit" {
+    let shift = { shaken(false) - shaken(true) }
+    assert shift > 0.05
+}
+
+/// How far the camera is from its resting place just after a slam.
+priv fn shaken(calm: bool) -> f32 {
+    let g = pipe.sim.Game.new(5)
+    let s = pipe.scene.Scene.new()
+    g.start()
+    g.player.x = 0.0
+    g.fx.shake = 1.0
+    g.now = 0.02
+    s.build(g, 0.0, 1.8, calm)
+    std.f32.abs(s.camera[16])
+}

@@ -1,0 +1,107 @@
+/// What the browser calls. It owns the buffers; Blood owns the game behind one handle.
+namespace pipe.browser
+
+pub struct App { game: pipe.sim.Game, scene: pipe.scene.Scene }
+
+priv const ACTION: u32 = 1
+priv const RAPID: u32 = 2
+priv const SWAP: u32 = 4
+
+@export("pc_open")
+pub fn open(seed: u32) -> u64 {
+    std.hot.box_new<App>(App { game: pipe.sim.Game.new(seed), scene: pipe.scene.Scene.new() })
+}
+
+@export("pc_start")
+pub fn start(app: u64) {
+    std.hot.with_box_mut<App, ()>(app) { mut a => a.game.start() }
+}
+
+/// Fills `sizes` with the model count, vertex floats and index count, then each model's first
+/// index and index count. Returns how many numbers that is.
+@export("pc_model_sizes")
+pub fn model_sizes(mut sizes: [u32]) -> u32 {
+    let all = pipe.models.build_all()
+    let need = 3 + all.len() * 2
+    if sizes.len() < need { return 0 }
+    let first: u64 = 0
+    let floats: u64 = 0
+    for i in 0..all.len() {
+        sizes[3 + i * 2] = first.to_u32()
+        sizes[4 + i * 2] = all[i].tris.len().to_u32()
+        first += all[i].tris.len()
+        floats += all[i].verts.len()
+    }
+    sizes[0] = all.len().to_u32()
+    sizes[1] = floats.to_u32()
+    sizes[2] = first.to_u32()
+    need.to_u32()
+}
+
+/// Copies every model into one vertex and one index buffer.
+@export("pc_model_data")
+pub fn model_data(mut verts: [f32], mut tris: [u32]) -> bool {
+    let all = pipe.models.build_all()
+    let v: u64 = 0
+    let t: u64 = 0
+    for m in all {
+        let base = (v / pipe.mesh.FLOATS_PER_VERTEX).to_u32()
+        if v + m.verts.len() > verts.len() || t + m.tris.len() > tris.len() { return false }
+        for x in m.verts {
+            verts[v] = x
+            v += 1
+        }
+        for i in m.tris {
+            tris[t] = base + i
+            t += 1
+        }
+    }
+    true
+}
+
+/// Plays one frame and writes what to draw. `ranges` gets each model's first instance and count.
+/// Returns the instance count.
+@export("pc_frame")
+pub fn frame(
+    app: u64, dt: f32, stick_x: f32, stick_z: f32, buttons: u32, aspect: f32, calm: bool,
+    mut instances: [f32], mut ranges: [u32], mut camera: [f32],
+) -> u32 {
+    let .Some(a) = std.hot.try_box_take<App>(app) else { return 0 }
+    defer { std.hot.box_put<App>(app, move a) }
+    a.game.tick(dt, pipe.sim.Input {
+        x: stick_x, z: stick_z
+        action: buttons & ACTION != 0, rapid: buttons & RAPID != 0, swap: buttons & SWAP != 0
+    })
+    a.scene.build(a.game, dt, aspect, calm)
+    let n: u64 = 0
+    for i in 0..a.scene.lists.len() {
+        let room = instances.len() - n
+        let size = std.num.min(a.scene.lists[i].len(), room - room % pipe.scene.FLOATS_PER_INSTANCE)
+        ranges[i * 2] = (n / pipe.scene.FLOATS_PER_INSTANCE).to_u32()
+        ranges[i * 2 + 1] = (size / pipe.scene.FLOATS_PER_INSTANCE).to_u32()
+        for k in 0..size { instances[n + k] = a.scene.lists[i][k] }
+        n += size
+    }
+    for i in 0..pipe.scene.CAMERA_FLOATS { camera[i] = a.scene.camera[i] }
+    (n / pipe.scene.FLOATS_PER_INSTANCE).to_u32()
+}
+
+/// Everything the on-screen display needs. The order matches `HUD` in `web/game.js`.
+@export("pc_status")
+pub fn status(app: u64, mut out: [f32]) -> u32 {
+    let .Some(a) = std.hot.try_box_take<App>(app) else { return 0 }
+    defer { std.hot.box_put<App>(app, move a) }
+    let p = a.game.player
+    let s = p.hero.slot()
+    let phase: f32 = match a.game.phase { .Ready => 0.0, .Playing => 1.0, .Passed => 2.0, .TimedOut => 3.0 }
+    let reload = if p.charges[s] == 0 { 1.0 - p.reload[s] / p.hero.reload() } else { 1.0 }
+    let cells: [f32; 13] = [
+        phase, a.game.clock, a.game.errors_left().to_f32(), a.game.combo.to_f32(), a.game.best_combo.to_f32(),
+        s.to_f32(), p.charges[s].to_f32(), p.hero.max_charges().to_f32(), reload,
+        1.0 - p.rapid[s] / p.hero.rapid_reload(), a.game.hits_taken.to_f32(), a.game.events.to_f32(),
+        a.game.fx.live_particles().to_f32(),
+    ]
+    a.game.events = 0
+    for i in 0..cells.len() { out[i] = cells[i] }
+    cells.len().to_u32()
+}

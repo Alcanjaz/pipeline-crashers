@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pipe Crashers</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050203">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<link rel="preload" href="pipe.wasm" as="fetch" type="application/wasm" crossorigin>
+</head>
+<body data-phase="loading">
+<canvas id="view" aria-hidden="true"></canvas>
+
+<div id="stick-zone" aria-hidden="true"><div id="stick"><i></i></div></div>
+
+<div id="hud">
+  <div class="left"><small>Errors left</small><b id="errors">100</b></div>
+  <div id="combo" aria-hidden="true"></div>
+  <div class="right"><small>CI timeout</small><b id="clock">1:30</b></div>
+</div>
+
+<div id="pad">
+  <button id="swap" type="button"><span id="swap-name">Enforce</span><small>Swap</small></button>
+  <button id="rapid" type="button"><span class="ring"></span><span id="rapid-name">Dash</span></button>
+  <button id="action" type="button"><span class="ring"></span><span id="pips"></span><span id="action-name">Slash</span></button>
+</div>
+
+<main id="menu">
+  <section id="title-card">
+    <h1 data-text="Pipe Crashers">Pipe Crashers</h1>
+    <p>Smash every error before the CI times out.</p>
+    <button class="go" id="play" type="button" disabled>Loading</button>
+    <ul>
+      <li style="--c:var(--lin)"><b>Lin</b> 4 fast slashes. Dashes through enemies.</li>
+      <li style="--c:var(--enforce)"><b>Enforce</b> 2 huge shots, then reloads. Jumps to launch them.</li>
+      <li style="--c:var(--looker)"><b>Looker</b> Slow. Blasts a whole line. Blinks away.</li>
+    </ul>
+  </section>
+  <section id="end-card" hidden>
+    <h2 id="end-title"></h2>
+    <p id="end-line"></p>
+    <dl>
+      <div><dt>Smashed</dt><dd id="end-smashed"></dd></div>
+      <div><dt>Best combo</dt><dd id="end-combo"></dd></div>
+      <div><dt>Hits taken</dt><dd id="end-hits"></dd></div>
+    </dl>
+    <button class="go" id="again" type="button">Run again</button>
+  </section>
+  <label id="calm-row"><input type="checkbox" id="calm"> Reduce flashing and shake</label>
+  <p id="keys">Move: WASD or arrows. Attack: J or Space. Rapid move: K or Shift. Swap: L or Q.</p>
+</main>
+
+<button id="paused" type="button" hidden><b>Paused</b><span>Tap to continue</span></button>
+<div id="rotate"><b>Turn your phone sideways</b></div>
+<pre id="stats" hidden></pre>
+<div id="problem" role="alert" hidden></div>
+<script type="module" src="game.js"></script>
+</body>
+</html>

@@ -1,0 +1,216 @@
+/// Triangle meshes built from simple shapes. Every vertex is ten floats:
+/// position, normal, linear colour, and a finish (see [[Paint]]).
+namespace pipe.mesh
+
+pub const FLOATS_PER_VERTEX: u64 = 10
+
+/// Linear colour plus a finish: `0` is lit with an ink outline, `-1` is lit without one, and
+/// anything above zero glows at that brightness.
+@derive(Copy)
+pub struct Paint { r: f32, g: f32, b: f32, finish: f32 = 0.0 }
+
+pub fn to_linear(byte: u32) -> f32 {
+    let c = byte.to_f32() / 255.0
+    if c <= 0.04045 { c / 12.92 } else { std.f32.pow((c + 0.055) / 1.055, 2.4) }
+}
+
+/// An outlined colour from `0xRRGGBB`.
+pub fn Paint.hex(rgb: u32) -> Paint {
+    Paint { r: to_linear(rgb >> 16 & 255), g: to_linear(rgb >> 8 & 255), b: to_linear(rgb & 255) }
+}
+
+/// The same colour without an ink outline, for inset details.
+pub fn Paint.flat(p: Paint) -> Paint { Paint { finish: -1.0, ..p } }
+
+/// The same colour, glowing.
+pub fn Paint.glow(p: Paint, gain: f32) -> Paint { Paint { finish: gain, ..p } }
+
+pub struct Mesh { verts: Vec<f32>, tris: Vec<u32> }
+
+pub fn Mesh.new() -> Mesh { Mesh { verts: [], tris: [] } }
+
+pub fn Mesh.vertex_count(m: Mesh) -> u64 { m.verts.len() / FLOATS_PER_VERTEX }
+
+/// Places a part at a point.
+pub fn at(x: f32, y: f32, z: f32) -> math.Mat4 { math.Mat4.from_translation(math.Vec3.new(x, y, z)) }
+
+/// Places a part at a point, turned about X, then Y, then Z in its own frame.
+pub fn turned(x: f32, y: f32, z: f32, rx: f32, ry: f32, rz: f32) -> math.Mat4 {
+    at(x, y, z)
+        .mul(math.Mat4.from_rotation_x(rx))
+        .mul(math.Mat4.from_rotation_y(ry))
+        .mul(math.Mat4.from_rotation_z(rz))
+}
+
+pub fn Mesh.vertex(mut m: Mesh, xf: math.Mat4, p: math.Vec3, n: math.Vec3, c: Paint) {
+    let q = xf.transform_point3(p)
+    let d = xf.transform_vector3(n).normalize_or_zero()
+    m.verts.push(q.x)
+    m.verts.push(q.y)
+    m.verts.push(q.z)
+    m.verts.push(d.x)
+    m.verts.push(d.y)
+    m.verts.push(d.z)
+    m.verts.push(c.r)
+    m.verts.push(c.g)
+    m.verts.push(c.b)
+    m.verts.push(c.finish)
+}
+
+/// Joins a grid of `cols + 1` by `rows + 1` vertices that starts at vertex `base`.
+priv fn Mesh.join_grid(mut m: Mesh, base: u32, cols: u32, rows: u32) {
+    for row in 0..rows {
+        for col in 0..cols {
+            let a = base + row * (cols + 1) + col
+            let b = a + cols + 1
+            m.triangle(a, b, a + 1)
+            m.triangle(a + 1, b, b + 1)
+        }
+    }
+}
+
+pub fn Mesh.triangle(mut m: Mesh, a: u32, b: u32, c: u32) {
+    m.tris.push(a)
+    m.tris.push(b)
+    m.tris.push(c)
+}
+
+priv fn Mesh.base(m: Mesh) -> u32 { m.vertex_count().to_u32() }
+
+/// A box with rounded edges, centred on the origin.
+pub fn Mesh.cuboid(mut m: Mesh, xf: math.Mat4, w: f32, h: f32, d: f32, round: f32, c: Paint) {
+    let half = math.Vec3.new(w * 0.5, h * 0.5, d * 0.5)
+    let r = std.f32.max(0.004, std.f32.min(round, std.f32.min(half.x, std.f32.min(half.y, half.z)) * 0.98))
+    let core = math.Vec3.new(half.x - r, half.y - r, half.z - r)
+    for face in 0..6u32 {
+        let base = m.base()
+        for row in 0..4u32 {
+            for col in 0..4u32 {
+                let p = face_point(face, step(col), step(row), half, core)
+                let inner = p.clamp(core.neg(), core)
+                let n = p.sub(inner).normalize_or_zero()
+                m.vertex(xf, inner.add(n.scale(r)), n, c)
+            }
+        }
+        m.join_grid(base, 3, 3)
+    }
+}
+
+/// Grid column 0..3 as a signed step: the outer edge, then where the rounding starts.
+priv fn step(i: u32) -> f32 {
+    match i { 0 => -2.0, 1 => -1.0, 2 => 1.0, _ => 2.0 }
+}
+
+priv fn along(s: f32, half: f32, core: f32) -> f32 {
+    if s <= -2.0 { -half } else if s < 0.0 { -core } else if s < 2.0 { core } else { half }
+}
+
+/// A point on one face, with the winding kept outward for every face.
+priv fn face_point(face: u32, u: f32, v: f32, half: math.Vec3, core: math.Vec3) -> math.Vec3 {
+    match face {
+        0 => math.Vec3.new(half.x, along(-v, half.y, core.y), along(-u, half.z, core.z)),
+        1 => math.Vec3.new(-half.x, along(-v, half.y, core.y), along(u, half.z, core.z)),
+        2 => math.Vec3.new(along(u, half.x, core.x), half.y, along(v, half.z, core.z)),
+        3 => math.Vec3.new(along(u, half.x, core.x), -half.y, along(-v, half.z, core.z)),
+        4 => math.Vec3.new(along(u, half.x, core.x), along(-v, half.y, core.y), half.z),
+        _ => math.Vec3.new(along(-u, half.x, core.x), along(-v, half.y, core.y), -half.z),
+    }
+}
+
+/// An ellipsoid with the given radii. `sweep` is how far it runs from the top, in radians.
+pub fn Mesh.ellipsoid(mut m: Mesh, xf: math.Mat4, rx: f32, ry: f32, rz: f32, sides: u32, sweep: f32, c: Paint) {
+    let rows = sides / 2 + 1
+    let base = m.base()
+    for row in 0..rows + 1 {
+        let (sp, cp) = std.f32.sin_cos(row.to_f32() / rows.to_f32() * sweep)
+        for col in 0..sides + 1 {
+            let (sa, ca) = std.f32.sin_cos(col.to_f32() / sides.to_f32() * std.f32.TAU)
+            let u = math.Vec3.new(sp * sa, cp, sp * ca)
+            let n = math.Vec3.new(u.x / rx, u.y / ry, u.z / rz).normalize_or_zero()
+            m.vertex(xf, math.Vec3.new(u.x * rx, u.y * ry, u.z * rz), n, c)
+        }
+    }
+    m.join_grid(base, sides, rows)
+}
+
+pub fn Mesh.ball(mut m: Mesh, xf: math.Mat4, r: f32, c: Paint) {
+    let sides: u32 = if r > 0.3 { 20 } else { 12 }
+    m.ellipsoid(xf, r, r, r, sides, std.f32.PI, c)
+}
+
+/// A cylinder or cone along Y, with closed ends.
+pub fn Mesh.tube(mut m: Mesh, xf: math.Mat4, top: f32, bottom: f32, h: f32, sides: u32, c: Paint) {
+    let base = m.base()
+    let slope = (bottom - top) / h
+    for row in 0..2u32 {
+        let r = if row == 0 { top } else { bottom }
+        let y = if row == 0 { h * 0.5 } else { h * -0.5 }
+        for col in 0..sides + 1 {
+            let (sa, ca) = std.f32.sin_cos(col.to_f32() / sides.to_f32() * std.f32.TAU)
+            m.vertex(xf, math.Vec3.new(sa * r, y, ca * r), math.Vec3.new(sa, slope, ca).normalize_or_zero(), c)
+        }
+    }
+    m.join_grid(base, sides, 1)
+    if top > 0.0 { m.cap(xf, top, h * 0.5, 1.0, sides, c) }
+    if bottom > 0.0 { m.cap(xf, bottom, h * -0.5, -1.0, sides, c) }
+}
+
+priv fn Mesh.cap(mut m: Mesh, xf: math.Mat4, r: f32, y: f32, up: f32, sides: u32, c: Paint) {
+    let hub = m.base()
+    let n = math.Vec3.new(0.0, up, 0.0)
+    m.vertex(xf, math.Vec3.new(0.0, y, 0.0), n, c)
+    for col in 0..sides + 1 {
+        let (sa, ca) = std.f32.sin_cos(col.to_f32() / sides.to_f32() * std.f32.TAU)
+        m.vertex(xf, math.Vec3.new(sa * r, y, ca * r), n, c)
+    }
+    for col in 0..sides {
+        if up > 0.0 { m.triangle(hub, hub + col + 1, hub + col + 2) }
+        else { m.triangle(hub, hub + col + 2, hub + col + 1) }
+    }
+}
+
+/// A ring of pipe in the XY plane, running `sweep` radians from +X.
+pub fn Mesh.torus(mut m: Mesh, xf: math.Mat4, ring: f32, pipe: f32, pipe_sides: u32, ring_sides: u32, sweep: f32, c: Paint) {
+    let base = m.base()
+    for row in 0..pipe_sides + 1 {
+        let (sp, cp) = std.f32.sin_cos(row.to_f32() / pipe_sides.to_f32() * std.f32.TAU)
+        for col in 0..ring_sides + 1 {
+            let (sa, ca) = std.f32.sin_cos(col.to_f32() / ring_sides.to_f32() * sweep)
+            let n = math.Vec3.new(ca * cp, sa * cp, sp)
+            let p = math.Vec3.new(ca * (ring + pipe * cp), sa * (ring + pipe * cp), pipe * sp)
+            m.vertex(xf, p, n, c)
+        }
+    }
+    for row in 0..pipe_sides {
+        for col in 0..ring_sides {
+            let a = base + row * (ring_sides + 1) + col
+            let b = a + ring_sides + 1
+            m.triangle(a, a + 1, b)
+            m.triangle(b, a + 1, b + 1)
+        }
+    }
+}
+
+/// A flat band in the XY plane from `inner` to `outer`, starting at `from` radians.
+pub fn Mesh.band(mut m: Mesh, xf: math.Mat4, inner: f32, outer: f32, sides: u32, from: f32, sweep: f32, c: Paint) {
+    let base = m.base()
+    for row in 0..2u32 {
+        let r = if row == 0 { outer } else { inner }
+        for col in 0..sides + 1 {
+            let (sa, ca) = std.f32.sin_cos(from + col.to_f32() / sides.to_f32() * sweep)
+            m.vertex(xf, math.Vec3.new(ca * r, sa * r, 0.0), math.Vec3.Z, c)
+        }
+    }
+    m.join_grid(base, sides, 1)
+}
+
+/// A one by one square in the XY plane.
+pub fn Mesh.square(mut m: Mesh, xf: math.Mat4, c: Paint) {
+    let base = m.base()
+    for row in 0..2u32 {
+        for col in 0..2u32 {
+            m.vertex(xf, math.Vec3.new(col.to_f32() - 0.5, 0.5 - row.to_f32(), 0.0), math.Vec3.Z, c)
+        }
+    }
+    m.join_grid(base, 1, 1)
+}

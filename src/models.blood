@@ -1,0 +1,295 @@
+/// Every model in the game, built from shapes. `ALL` order is the mesh id the renderer uses.
+namespace pipe.models
+
+@derive(Copy, Eq)
+pub enum Model {
+    Room, Mite, Block, Smell,
+    LinBody, LinHead, LinCape, LinArm,
+    EnforceBody, EnforceHead, EnforceGun,
+    LookerBody, LookerHead, LookerStaff, LookerGem,
+    Cube, Chunk,
+    Streak, Ring, Arc, Cone, Rod, Pool, Shade, Screen,
+}
+
+pub const COUNT: u64 = 25
+
+pub fn Model.id(m: Model) -> u64 {
+    match m {
+        .Room => 0, .Mite => 1, .Block => 2, .Smell => 3,
+        .LinBody => 4, .LinHead => 5, .LinCape => 6, .LinArm => 7,
+        .EnforceBody => 8, .EnforceHead => 9, .EnforceGun => 10,
+        .LookerBody => 11, .LookerHead => 12, .LookerStaff => 13, .LookerGem => 14,
+        .Cube => 15, .Chunk => 16,
+        .Streak => 17, .Ring => 18, .Arc => 19, .Cone => 20, .Rod => 21, .Pool => 22, .Shade => 23, .Screen => 24,
+    }
+}
+
+pub const LIN: u32 = 0xff7a1a
+pub const ENFORCE: u32 = 0x2f6fe0
+pub const LOOKER: u32 = 0xd8328f
+priv const CLOTH: u32 = 0xefe9d6
+priv const DARK: u32 = 0x1d2428
+priv const VISOR: u32 = 0x10161a
+priv const STEEL: u32 = 0x8c9490
+priv const BRASS: u32 = 0xe8b84a
+
+priv fn ink(rgb: u32) -> pipe.mesh.Paint { pipe.mesh.Paint.hex(rgb) }
+priv fn flat(rgb: u32) -> pipe.mesh.Paint { pipe.mesh.Paint.hex(rgb).flat() }
+priv fn glow(rgb: u32, gain: f32) -> pipe.mesh.Paint { pipe.mesh.Paint.hex(rgb).glow(gain) }
+priv fn at(x: f32, y: f32, z: f32) -> math.Mat4 { pipe.mesh.at(x, y, z) }
+priv fn turned(x: f32, y: f32, z: f32, rx: f32, ry: f32, rz: f32) -> math.Mat4 { pipe.mesh.turned(x, y, z, rx, ry, rz) }
+
+priv const QUARTER: f32 = 1.570_796_4
+priv const HALF: f32 = 3.141_592_7
+
+pub fn build_all() -> Vec<pipe.mesh.Mesh> {
+    let all: Vec<pipe.mesh.Mesh> = []
+    all.push(pipe.room.build())
+    all.push(mite())
+    all.push(block())
+    all.push(smell())
+    all.push(lin_body())
+    all.push(lin_head())
+    all.push(lin_cape())
+    all.push(lin_arm())
+    all.push(enforce_body())
+    all.push(enforce_head())
+    all.push(enforce_gun())
+    all.push(looker_body())
+    all.push(looker_head())
+    all.push(looker_staff())
+    all.push(looker_gem())
+    let white = pipe.mesh.Paint { r: 1.0, g: 1.0, b: 1.0, finish: -1.0 }
+    let origin = math.Mat4.IDENTITY
+    let cube = pipe.mesh.Mesh.new()
+    cube.cuboid(origin, 1.0, 1.0, 1.0, 0.02, white)
+    all.push(move cube)
+    let chunk = pipe.mesh.Mesh.new()
+    chunk.cuboid(origin, 1.0, 1.0, 1.0, 0.02, white)
+    all.push(move chunk)
+    let streak = pipe.mesh.Mesh.new()
+    streak.cuboid(origin, 1.0, 1.0, 1.0, 0.01, white)
+    all.push(move streak)
+    let ring = pipe.mesh.Mesh.new()
+    ring.band(origin, 0.86, 1.0, 48, 0.0, std.f32.TAU, white)
+    all.push(move ring)
+    let arc = pipe.mesh.Mesh.new()
+    arc.band(origin, 1.5, 2.05, 24, -0.75, 1.5, white)
+    all.push(move arc)
+    let cone = pipe.mesh.Mesh.new()
+    cone.tube(turned(0.0, 0.0, 0.5, -QUARTER, 0.0, 0.0), 0.0, 0.44, 1.0, 18, white)
+    all.push(move cone)
+    let rod = pipe.mesh.Mesh.new()
+    rod.tube(turned(0.0, 0.0, 0.5, QUARTER, 0.0, 0.0), 1.0, 1.0, 1.0, 16, white)
+    all.push(move rod)
+    for _ in 0..3 {
+        let square = pipe.mesh.Mesh.new()
+        square.square(origin, white)
+        all.push(move square)
+    }
+    all
+}
+
+// Enemies face +Z.
+
+priv fn mite() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    let shell = ink(0x15060a)
+    let eye = glow(0xff3040, 3.0)
+    m.ellipsoid(at(0.0, 0.52, -0.12), 0.52, 0.416, 0.624, 16, HALF, shell)
+    m.ellipsoid(at(0.0, 0.55, 0.55), 0.33, 0.33, 0.33, 12, HALF, ink(0x22080d))
+    m.cuboid(at(0.0, 0.93, -0.12), 0.07, 0.05, 0.9, 0.02, eye)
+    for side in 0..2u32 {
+        let s = if side == 0 { -1.0 } else { 1.0 }
+        m.ellipsoid(at(s * 0.15, 0.66, 0.8), 0.1, 0.1, 0.1, 8, HALF, eye)
+        for leg in 0..3u32 {
+            m.cuboid(turned(s * 0.6, 0.27, leg.to_f32() * 0.4 - 0.4, 0.0, 0.0, s * -0.6), 0.55, 0.09, 0.09, 0.03, flat(0x2a0a10))
+        }
+    }
+    m
+}
+
+priv fn block() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    let eye = glow(0xff3040, 3.0)
+    m.cuboid(at(0.0, 0.95, 0.0), 1.2, 1.2, 1.2, 0.08, ink(0x2a070d))
+    m.tube(at(0.0, 1.84, 0.0), 0.0, 0.34, 0.6, 4, ink(0x15060a))
+    m.cuboid(at(0.0, 0.62, 0.62), 0.7, 0.06, 0.06, 0.02, eye)
+    for side in 0..2u32 {
+        let s = if side == 0 { -1.0 } else { 1.0 }
+        m.cuboid(turned(s * 0.27, 1.12, 0.62, 0.0, 0.0, s * 0.4), 0.34, 0.12, 0.08, 0.03, eye)
+        m.cuboid(at(s * 0.32, 0.18, 0.0), 0.32, 0.36, 0.42, 0.06, ink(0x15060a))
+    }
+    m
+}
+
+priv fn smell() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    let gas = ink(0x2c4a12)
+    m.ball(at(0.0, 0.75, 0.0), 0.55, gas)
+    m.ball(at(0.45, 0.55, 0.0), 0.38, gas)
+    m.ball(at(-0.45, 0.6, 0.05), 0.4, gas)
+    m.ball(at(0.1, 1.2, -0.05), 0.34, gas)
+    m.ball(at(-0.18, 0.88, 0.52), 0.1, glow(0xb6ff3a, 2.0))
+    m.ball(at(0.18, 0.88, 0.52), 0.1, glow(0xb6ff3a, 2.0))
+    m
+}
+
+priv fn add_legs(mut m: pipe.mesh.Mesh, leg: u32, boot: u32, w: f32, apart: f32) {
+    for side in 0..2u32 {
+        let x = if side == 0 { -apart } else { apart }
+        m.cuboid(at(x, 0.27, 0.0), w, 0.5, w * 1.15, 0.08, ink(leg))
+        m.cuboid(at(x, 0.11, 0.05), w * 1.15, 0.22, w * 1.7, 0.06, ink(boot))
+    }
+}
+
+// Lin: a fencer.
+
+priv fn lin_body() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    add_legs(mut m, CLOTH, LIN, 0.22, 0.17)
+    m.cuboid(at(0.0, 0.86, 0.0), 0.64, 0.74, 0.46, 0.18, ink(CLOTH))
+    m.cuboid(turned(0.0, 0.87, 0.01, 0.0, 0.0, 0.62), 0.14, 0.8, 0.5, 0.04, flat(LIN))
+    m.cuboid(at(0.0, 0.58, 0.0), 0.7, 0.12, 0.52, 0.05, flat(DARK))
+    m.ball(at(-0.42, 0.85, -0.22), 0.13, ink(DARK))
+    m
+}
+
+priv fn lin_head() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    m.ball(at(0.0, 0.0, 0.0), 0.56, ink(CLOTH))
+    m.ellipsoid(at(0.0, 0.0, 0.15), 0.515, 0.54, 0.5, 20, HALF, flat(VISOR))
+    m.torus(at(0.0, 0.0, 0.15), 0.54, 0.04, 6, 28, std.f32.TAU, ink(LIN))
+    // Mesh lines of the fencing mask.
+    for i in 0..3u32 {
+        let q = i.to_f32() * 0.22 - 0.22
+        let r = std.f32.sqrt(0.275 - q * q)
+        m.torus(turned(0.0, q - 0.03, 0.15, QUARTER, 0.0, 0.0), r, 0.016, 4, 18, HALF, flat(STEEL))
+        m.torus(turned(q, -0.03, 0.15, 0.0, QUARTER, 0.0).mul(math.Mat4.from_rotation_z(QUARTER)), r, 0.016, 4, 18, HALF, flat(STEEL))
+    }
+    m.cuboid(turned(-0.17, 0.05, 0.63, 0.0, -0.2, -0.25), 0.17, 0.085, 0.06, 0.02, glow(0xffb12e, 2.6))
+    m.cuboid(turned(0.17, 0.05, 0.63, 0.0, 0.2, 0.25), 0.17, 0.085, 0.06, 0.02, glow(0xffb12e, 2.6))
+    for i in 0..5u32 {
+        let k = i.to_f32()
+        m.ball(at(0.0, 0.56 + std.f32.sin(k * 0.7) * 0.17, -0.02 - k * 0.17), 0.15 - k * 0.014, ink(LIN))
+    }
+    m
+}
+
+priv fn lin_cape() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    m.cuboid(turned(0.0, -0.45, -0.1, 0.25, 0.0, 0.0), 0.78, 1.05, 0.07, 0.03, ink(LIN))
+    m
+}
+
+priv fn lin_arm() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    m.ball(at(0.0, 0.0, 0.22), 0.14, ink(DARK))
+    m.ellipsoid(turned(0.0, 0.0, 0.3, QUARTER, 0.0, 0.0), 0.2, 0.2, 0.2, 12, 1.5, ink(STEEL))
+    m.tube(turned(0.0, 0.0, 1.25, QUARTER, 0.0, 0.0), 0.018, 0.045, 1.75, 6, glow(0xffa53a, 2.3))
+    m
+}
+
+// Enforce: a heavy soldier.
+
+priv fn enforce_body() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    add_legs(mut m, ENFORCE, DARK, 0.44, 0.34)
+    m.cuboid(at(0.0, 1.06, 0.0), 1.36, 1.06, 0.95, 0.22, ink(ENFORCE))
+    m.cuboid(at(0.0, 1.2, 0.45), 1.02, 0.62, 0.18, 0.08, ink(STEEL))
+    m.cuboid(at(0.0, 0.66, 0.0), 1.4, 0.18, 1.0, 0.05, ink(DARK))
+    for i in 0..3u32 { m.cuboid(at(i.to_f32() * 0.42 - 0.42, 0.64, 0.5), 0.3, 0.26, 0.16, 0.04, ink(0x4b5a3c)) }
+    for i in 0..6u32 {
+        let k = i.to_f32()
+        m.tube(turned(k * 0.17 - 0.42, 1.44 - k * 0.13, 0.58, 0.0, 0.0, 0.6), 0.055, 0.055, 0.2, 8, flat(0xd8a62a))
+    }
+    for side in 0..2u32 {
+        let s = if side == 0 { -1.0 } else { 1.0 }
+        m.cuboid(at(s * 0.34, 0.42, 0.24), 0.4, 0.24, 0.16, 0.06, ink(STEEL))
+        m.cuboid(at(s * 0.9, 1.52, 0.0), 0.62, 0.52, 0.82, 0.2, ink(CLOTH))
+        m.cuboid(at(s * 0.9, 1.46, 0.0), 0.63, 0.1, 0.84, 0.03, flat(ENFORCE))
+        m.cuboid(turned(s * 0.86, 1.0, 0.16, -0.5, 0.0, 0.0), 0.34, 0.6, 0.38, 0.12, ink(ENFORCE))
+        m.tube(at(s * 0.32, 0.95, -0.72), 0.17, 0.22, 0.6, 12, ink(STEEL))
+    }
+    m.cuboid(at(0.0, 1.25, -0.6), 0.9, 0.85, 0.4, 0.1, ink(DARK))
+    m
+}
+
+priv fn enforce_head() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    m.ball(at(0.0, 0.08, -0.04), 0.56, ink(ENFORCE))
+    m.cuboid(at(0.0, 0.2, -0.02), 1.1, 0.12, 0.92, 0.06, ink(ENFORCE))
+    m.cuboid(at(0.0, -0.14, 0.08), 0.9, 0.62, 0.72, 0.18, ink(STEEL))
+    m.cuboid(at(0.0, -0.02, 0.42), 0.8, 0.27, 0.1, 0.05, flat(VISOR))
+    m.cuboid(at(0.0, -0.02, 0.48), 0.64, 0.13, 0.06, 0.03, glow(0x3fe0ff, 2.5))
+    m.cuboid(at(0.0, -0.32, 0.42), 0.44, 0.22, 0.22, 0.06, ink(DARK))
+    m.tube(at(0.46, 0.5, -0.2), 0.025, 0.025, 0.6, 6, ink(DARK))
+    m
+}
+
+priv fn enforce_gun() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    m.cuboid(at(0.0, 0.0, 0.0), 0.3, 0.32, 0.75, 0.07, ink(DARK))
+    m.cuboid(turned(0.0, -0.1, -0.5, 0.25, 0.0, 0.0), 0.2, 0.3, 0.6, 0.06, ink(0x7a4a2c))
+    m.cuboid(at(0.0, -0.1, 0.8), 0.36, 0.22, 0.5, 0.07, ink(0x7a4a2c))
+    for side in 0..2u32 {
+        let x = if side == 0 { -0.115 } else { 0.115 }
+        m.tube(turned(x, 0.06, 0.95, QUARTER, 0.0, 0.0), 0.105, 0.105, 1.35, 12, ink(STEEL))
+        m.tube(turned(x, 0.06, 1.58, QUARTER, 0.0, 0.0), 0.112, 0.112, 0.08, 12, glow(0x3fe0ff, 1.6))
+    }
+    m
+}
+
+// Looker: a robot wizard.
+
+priv fn looker_body() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    m.tube(at(0.0, 0.2, 0.0), 0.6, 0.72, 0.4, 20, ink(LOOKER))
+    m.tube(at(0.0, 0.42, 0.0), 0.6, 0.6, 0.1, 20, ink(BRASS))
+    m.tube(at(0.0, 0.68, 0.0), 0.44, 0.58, 0.46, 20, ink(LOOKER))
+    m.tube(at(0.0, 0.95, 0.0), 0.42, 0.44, 0.1, 20, ink(STEEL))
+    m.tube(at(0.0, 1.15, 0.0), 0.36, 0.42, 0.34, 20, ink(LOOKER))
+    m.tube(turned(0.0, 1.12, 0.42, QUARTER, 0.0, 0.0), 0.11, 0.11, 0.05, 12, glow(0xff62c8, 2.0))
+    for side in 0..2u32 {
+        let s = if side == 0 { -1.0 } else { 1.0 }
+        m.tube(turned(s * 0.52, 1.08, 0.2, -1.0, 0.0, s * 0.35), 0.17, 0.12, 0.5, 12, ink(LOOKER))
+        m.ball(at(s * 0.62, 0.95, 0.45), 0.13, ink(STEEL))
+    }
+    m
+}
+
+priv fn looker_head() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    m.cuboid(at(0.0, 0.0, 0.0), 0.86, 0.72, 0.76, 0.26, ink(STEEL))
+    m.tube(turned(0.0, 0.0, 0.42, QUARTER, 0.0, 0.0), 0.33, 0.36, 0.18, 18, ink(DARK))
+    m.tube(turned(0.0, 0.0, 0.53, QUARTER, 0.0, 0.0), 0.23, 0.23, 0.06, 18, glow(0xff62c8, 2.3))
+    for i in 0..5u32 {
+        let k = i.to_f32() - 2.0
+        m.cuboid(at(k * 0.12, -0.44, 0.3), 0.05, 0.34 - std.f32.abs(k) * 0.07, 0.05, 0.02, flat(CLOTH))
+    }
+    m.tube(turned(-0.46, 0.0, 0.0, 0.0, 0.0, QUARTER), 0.13, 0.13, 0.12, 12, ink(BRASS))
+    m.tube(turned(0.46, 0.0, 0.0, 0.0, 0.0, QUARTER), 0.13, 0.13, 0.12, 12, ink(BRASS))
+    let hat = turned(0.0, 0.42, -0.12, -0.3, 0.0, 0.0)
+    m.tube(hat, 0.76, 0.82, 0.09, 24, ink(LOOKER))
+    m.tube(hat.mul(at(0.0, 0.3, 0.0)), 0.34, 0.5, 0.55, 20, ink(LOOKER))
+    m.tube(hat.mul(at(0.0, 0.12, 0.0)), 0.505, 0.52, 0.12, 20, glow(0xffc84a, 1.1))
+    let tip = hat.mul(turned(0.0, 0.56, 0.0, 0.0, 0.0, 0.45))
+    m.tube(tip.mul(at(0.0, 0.32, 0.0)), 0.0, 0.34, 0.75, 20, ink(LOOKER))
+    m.ball(tip.mul(at(0.0, 0.72, 0.0)), 0.09, glow(0xff62c8, 2.4))
+    m
+}
+
+priv fn looker_staff() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    m.tube(at(0.0, 0.2, 0.0), 0.05, 0.05, 2.0, 8, ink(0x5a4632))
+    m.torus(turned(0.0, 1.42, 0.0, 0.0, QUARTER, 2.35), 0.27, 0.06, 6, 18, 4.7, ink(BRASS))
+    m
+}
+
+priv fn looker_gem() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    let c = glow(0xff62c8, 2.4)
+    m.tube(at(0.0, 0.1, 0.0), 0.0, 0.17, 0.2, 4, c)
+    m.tube(at(0.0, -0.1, 0.0), 0.17, 0.0, 0.2, 4, c)
+    m
+}

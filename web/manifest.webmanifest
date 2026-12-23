@@ -1,0 +1,10 @@
+{
+  "name": "Pipe Crashers",
+  "short_name": "Pipe Crashers",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#050203",
+  "theme_color": "#050203",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

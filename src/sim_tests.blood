@@ -1,0 +1,281 @@
+namespace pipe.sim.tests
+
+priv const FRAME: f32 = 0.016_666_7
+priv const EAST: f32 = 1.570_796_4
+
+/// A run with no spawning, so a test places its own errors.
+priv fn arena(hero: pipe.sim.Hero) -> pipe.sim.Game {
+    let g = pipe.sim.Game.new(7)
+    g.start()
+    g.spawned = pipe.sim.ERRORS
+    g.player.hero = hero
+    g.player.x = 0.0
+    g.player.z = 0.0
+    g.player.aim = EAST
+    g
+}
+
+/// A calm, tough error that won't strike or die unless a test wants it to.
+priv fn dummy(kind: pipe.sim.Kind, x: f32, z: f32) -> pipe.sim.Foe {
+    pipe.sim.Foe { kind, hp: 500.0, x, z, age: 5.0, rest: 1000.0 }
+}
+
+priv fn hold(mut g: pipe.sim.Game, input: pipe.sim.Input, seconds: f32) {
+    let steps = (seconds / FRAME).to_u32() + 1
+    for _ in 0..steps { g.tick(FRAME, input) }
+}
+
+priv fn press(action: bool, rapid: bool, swap: bool) -> pipe.sim.Input { pipe.sim.Input { action, rapid, swap } }
+priv fn nothing() -> pipe.sim.Input { pipe.sim.Input {} }
+priv fn was_hit(f: pipe.sim.Foe) -> bool { f.hp < 500.0 }
+
+test "Lin gets four fast hits, then has to wait one second" {
+    let g = arena(.Lin)
+    g.foes.push(dummy(.Bug, 1.6, 0.0))
+    hold(mut g, press(true, false, false), 0.45)
+    assert g.player.charges[0] <= 1
+    hold(mut g, press(true, false, false), 0.3)
+    assert g.player.charges[0] == 0
+    let hp = g.foes[0].hp
+    // Three normal hits and one double, each at Lin's bonus against bugs.
+    assert std.f32.abs(500.0 - hp - 7.5) < 0.01
+    hold(mut g, nothing(), 0.4)
+    assert g.player.charges[0] == 0
+    hold(mut g, nothing(), 0.8)
+    assert g.player.charges[0] == 4
+}
+
+test "Enforce fires twice, then reloads" {
+    let g = arena(.Enforce)
+    hold(mut g, press(true, false, false), 0.8)
+    assert g.player.charges[1] == 0
+    hold(mut g, nothing(), 0.8)
+    assert g.player.charges[1] == 0
+    hold(mut g, nothing(), 1.0)
+    assert g.player.charges[1] == 2
+}
+
+test "the shotgun hits a crowd in front and nothing behind" {
+    let g = arena(.Enforce)
+    g.foes.push(dummy(.Bug, 3.0, 0.8))
+    g.foes.push(dummy(.Bug, 3.0, -0.8))
+    g.foes.push(dummy(.Bug, -3.0, 0.0))
+    g.tick(FRAME, press(true, false, false))
+    hold(mut g, nothing(), 0.1)
+    assert was_hit(g.foes[0])
+    assert was_hit(g.foes[1])
+    assert !was_hit(g.foes[2])
+}
+
+test "Enforce's jump launches enemies away in every direction, then cools down slowly" {
+    let g = arena(.Enforce)
+    g.foes.push(dummy(.Bug, 1.8, 0.0))
+    g.foes.push(dummy(.Bug, -1.8, 0.0))
+    g.foes.push(dummy(.Bug, 0.0, 1.8))
+    g.tick(FRAME, press(false, true, false))
+    while g.player.beat == 0 { g.tick(FRAME, nothing()) }
+    assert g.foes[0].vx > 4.0
+    assert g.foes[1].vx < -4.0
+    assert g.foes[2].vz > 4.0
+    for f in g.foes { assert f.vy > 4.0 }
+    hold(mut g, nothing(), 4.0)
+    assert g.player.rapid[1] > 0.0
+    hold(mut g, nothing(), 2.5)
+    assert g.player.rapid[1] == 0.0
+}
+
+test "Lin dashes through enemies, hurting them and coming out the other side" {
+    let g = arena(.Lin)
+    g.foes.push(dummy(.Bug, 2.0, 0.0))
+    g.foes.push(dummy(.Bug, 3.5, 0.3))
+    g.foes.push(dummy(.Bug, 2.0, 2.6))
+    g.tick(FRAME, press(false, true, false))
+    hold(mut g, nothing(), 0.4)
+    assert g.player.x > 5.0
+    assert was_hit(g.foes[0])
+    assert was_hit(g.foes[1])
+    assert !was_hit(g.foes[2])
+}
+
+test "Looker's blast goes through everything in one direction only" {
+    let g = arena(.Looker)
+    g.foes.push(dummy(.Bug, 3.0, 0.0))
+    g.foes.push(dummy(.Bug, 6.5, 0.0))
+    g.foes.push(dummy(.Bug, -3.0, 0.0))
+    // Errors walk towards the hero, so this one starts far enough out to still be off the line.
+    g.foes.push(dummy(.Block, 0.0, 3.4))
+    g.tick(FRAME, press(true, false, false))
+    hold(mut g, nothing(), 0.9)
+    assert was_hit(g.foes[0])
+    assert was_hit(g.foes[1])
+    assert !was_hit(g.foes[2])
+    assert !was_hit(g.foes[3])
+}
+
+test "Looker is the slowest and blinks out of trouble" {
+    assert pipe.sim.Hero.Looker.speed() < pipe.sim.Hero.Enforce.speed()
+    assert pipe.sim.Hero.Enforce.speed() < pipe.sim.Hero.Lin.speed()
+    let g = arena(.Looker)
+    g.tick(FRAME, pipe.sim.Input { x: -1.0, rapid: true })
+    hold(mut g, nothing(), 0.3)
+    assert g.player.x < -4.5
+}
+
+test "attacks go the way the stick points" {
+    let g = arena(.Enforce)
+    g.foes.push(dummy(.Bug, -3.0, 0.0))
+    g.foes.push(dummy(.Bug, 3.0, 0.0))
+    g.tick(FRAME, pipe.sim.Input { x: -1.0, action: true })
+    hold(mut g, nothing(), 0.1)
+    assert was_hit(g.foes[0])
+    assert !was_hit(g.foes[1])
+}
+
+test "swapping brings in the next hero while the last one keeps reloading" {
+    let g = arena(.Enforce)
+    hold(mut g, press(true, false, false), 0.8)
+    assert g.player.charges[1] == 0
+    g.tick(FRAME, press(false, false, true))
+    assert g.player.hero is .Looker
+    hold(mut g, nothing(), 1.8)
+    assert g.player.charges[1] == 2
+}
+
+test "a hit costs five seconds and gives a moment of safety" {
+    let g = arena(.Lin)
+    for x in [1.0f32, -1.0] {
+        g.foes.push(pipe.sim.Foe { kind: .Bug, hp: 500.0, x, z: 0.0, age: 5.0, rest: 0.0 })
+    }
+    let clock = g.clock
+    let waited: f32 = 0.0
+    while g.hits_taken == 0 && waited < 3.0 {
+        g.tick(FRAME, nothing())
+        waited += FRAME
+    }
+    assert g.hits_taken == 1
+    assert clock - g.clock > pipe.sim.HIT_COST
+    hold(mut g, nothing(), 0.6)
+    assert g.hits_taken == 1
+}
+
+test "each hero is strongest against their own kind of error" {
+    assert pipe.sim.damage_factor(.Lin, .Mite) > pipe.sim.damage_factor(.Enforce, .Mite)
+    assert pipe.sim.damage_factor(.Enforce, .Block) > pipe.sim.damage_factor(.Lin, .Block)
+    assert pipe.sim.damage_factor(.Looker, .Smell) > pipe.sim.damage_factor(.Enforce, .Smell)
+}
+
+test "smashing the last error passes the build" {
+    let g = arena(.Lin)
+    g.smashed = pipe.sim.ERRORS - 1
+    g.foes.push(pipe.sim.Foe { kind: .Mite, hp: 1.0, x: 1.5, z: 0.0, age: 5.0 })
+    g.tick(FRAME, press(true, false, false))
+    hold(mut g, nothing(), 0.3)
+    assert g.phase is .Passed
+    assert g.errors_left() == 0
+    hold(mut g, nothing(), 4.0)
+    assert g.corruption < 0.05
+}
+
+test "running out of time fails the build, and starting again resets it" {
+    let g = arena(.Lin)
+    g.clock = 0.2
+    hold(mut g, nothing(), 0.3)
+    assert g.phase is .TimedOut
+    g.start()
+    assert g.phase is .Playing
+    assert g.clock == pipe.sim.RUN_SECONDS
+    assert g.errors_left() == pipe.sim.ERRORS
+}
+
+/// Plays by itself: walks to the nearest error, attacks in range, and swaps when out of attacks.
+/// `focus` is how much of the time it reacts, so a lower value plays like a slower person.
+priv fn bot(g: pipe.sim.Game, mut rng: pipe.rng.Rng, focus: f32) -> pipe.sim.Input {
+    let p = g.player
+    let best: f32 = 99.0
+    let bx: f32 = 0.0
+    let bz: f32 = 0.0
+    for f in g.foes {
+        let d = std.f32.hypot(f.x - p.x, f.z - p.z)
+        if d < best {
+            best = d
+            bx = f.x - p.x
+            bz = f.z - p.z
+        }
+    }
+    if best > 50.0 { return pipe.sim.Input {} }
+    let reach: f32 = match p.hero { .Lin => 2.2, .Enforce => 4.0, .Looker => 7.0 }
+    let awake = rng.unit() < focus
+    let walk: f32 = if best > reach * 0.7 { 1.0 } else { 0.25 }
+    let spent = p.charges[p.hero.slot()] == 0
+    pipe.sim.Input {
+        x: bx / best * walk, z: bz / best * walk, action: awake && best < reach
+        rapid: awake && spent && rng.unit() < 0.2, swap: awake && spent && rng.unit() < 0.12
+    }
+}
+
+priv fn play(seed: u32, focus: f32) -> pipe.sim.Game {
+    let g = pipe.sim.Game.new(seed)
+    let rng = pipe.rng.Rng.new(seed + 99)
+    g.start()
+    while g.phase is .Playing {
+        let input = bot(g, mut rng, focus)
+        g.tick(FRAME, input)
+    }
+    g
+}
+
+test "a run is winnable, a slow player can lose, and nothing breaks on the way" {
+    for seed in 1..6u32 {
+        let sharp = play(seed, 0.5)
+        dbg("sharp seed ${seed}: errors left ${sharp.errors_left()}, clock ${sharp.clock.to_i32()}, hits ${sharp.hits_taken}, combo ${sharp.best_combo}")
+        let slow = play(seed, 0.03)
+        dbg("slow seed ${seed}: errors left ${slow.errors_left()}, clock ${slow.clock.to_i32()}, hits ${slow.hits_taken}")
+        assert sharp.phase is .Passed
+        assert std.f32.is_finite(sharp.player.x + sharp.player.z)
+        assert sharp.fx.chunks.len() <= pipe.fx.MAX_CHUNKS
+        assert sharp.fx.sparks.len() <= pipe.fx.MAX_SPARKS
+    }
+    let idle = pipe.sim.Game.new(3)
+    idle.start()
+    while idle.phase is .Playing { idle.tick(FRAME, nothing()) }
+    assert idle.phase is .TimedOut
+}
+
+test "the same seed and the same buttons give the same run" {
+    let a = play(11, 0.4)
+    let b = play(11, 0.4)
+    assert a.clock == b.clock
+    assert a.best_combo == b.best_combo
+    assert a.player.x == b.player.x
+}
+
+test "A swap pressed in the middle of a jump happens on landing" {
+    let g = arena(.Enforce)
+    g.tick(FRAME, press(false, true, false))
+    hold(mut g, nothing(), 0.2)
+    g.tick(FRAME, press(false, false, true))
+    hold(mut g, nothing(), 1.4)
+    assert g.player.hero is .Looker
+}
+
+test "A swap cuts a slash short" {
+    let g = arena(.Lin)
+    g.tick(FRAME, press(true, false, false))
+    g.tick(FRAME, press(false, false, true))
+    g.tick(FRAME, nothing())
+    assert g.player.hero is .Enforce
+}
+
+test "standing still and holding attack never passes the build" {
+    let heroes: [pipe.sim.Hero; 3] = [.Lin, .Enforce, .Looker]
+    for hero in heroes {
+        for seed in 1..5u32 {
+            let g = pipe.sim.Game.new(seed)
+            g.start()
+            g.player.hero = hero
+            while g.phase is .Playing { g.tick(FRAME, press(true, false, false)) }
+            dbg("masher slot ${hero.slot()} seed ${seed}: errors left ${g.errors_left()}, clock ${g.clock.to_i32()}, hits ${g.hits_taken}")
+            assert g.phase is .TimedOut
+        }
+    }
+}

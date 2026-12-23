@@ -1,0 +1,315 @@
+/// Turns the game into one frame: which models to draw, where, and from which camera.
+/// Each instance is sixteen floats: a 3x4 matrix by columns, a colour, and one extra value.
+namespace pipe.scene
+
+pub const FLOATS_PER_INSTANCE: u64 = 16
+pub const MAX_INSTANCES: u64 = 3200
+pub const CAMERA_FLOATS: u64 = 36
+
+priv const QUARTER: f32 = 1.570_796_4
+/// Heroes stand a little open to the camera, so their faces show while they attack sideways.
+priv const OPEN_STANCE: f32 = 0.59
+priv const HAZE_COLS: u64 = 62
+priv const HAZE_ROWS: u64 = 27
+priv const RAIN: u32 = 270
+priv const BREACH_RAIN: u32 = 160
+
+pub struct Scene {
+    lists: Vec<Vec<f32>>
+    camera: [f32; 36]
+    stance: f32 = OPEN_STANCE
+    eye_x: f32 = 0.0
+    eye_z: f32 = 0.0
+    /// One fixed random value per floor block and per streak.
+    noise: Vec<f32>
+}
+
+pub fn Scene.new() -> Scene {
+    let lists: Vec<Vec<f32>> = []
+    for _ in 0..pipe.models.COUNT { lists.push([]) }
+    let rng = pipe.rng.Rng.new(77)
+    let noise: Vec<f32> = []
+    for _ in 0..HAZE_COLS * HAZE_ROWS { noise.push(rng.unit()) }
+    Scene { lists, camera: [0.0; 36], noise }
+}
+
+priv fn Scene.put(mut s: Scene, model: pipe.models.Model, m: math.Mat4, c: pipe.fx.Tint, extra: f32) {
+    let list = model.id()
+    let cells: [f32; 16] = [
+        m.x_axis.x, m.x_axis.y, m.x_axis.z, m.y_axis.x, m.y_axis.y, m.y_axis.z,
+        m.z_axis.x, m.z_axis.y, m.z_axis.z, m.w_axis.x, m.w_axis.y, m.w_axis.z,
+        c.r, c.g, c.b, extra,
+    ]
+    for v in cells { s.lists[list].push(v) }
+}
+
+priv fn white() -> pipe.fx.Tint { pipe.fx.Tint { r: 1.0, g: 1.0, b: 1.0 } }
+priv fn at(x: f32, y: f32, z: f32) -> math.Mat4 { pipe.mesh.at(x, y, z) }
+priv fn turned(x: f32, y: f32, z: f32, rx: f32, ry: f32, rz: f32) -> math.Mat4 { pipe.mesh.turned(x, y, z, rx, ry, rz) }
+priv fn scaled(x: f32, y: f32, z: f32) -> math.Mat4 { math.Mat4.from_scale(math.Vec3.new(x, y, z)) }
+
+/// A soft round mark lying on the floor.
+priv fn Scene.on_floor(mut s: Scene, model: pipe.models.Model, x: f32, y: f32, z: f32, w: f32, d: f32, c: pipe.fx.Tint, extra: f32) {
+    s.put(model, turned(x, y, z, -QUARTER, 0.0, 0.0).mul(scaled(w, d, 1.0)), c, extra)
+}
+
+/// Builds the frame. `calm` keeps the camera and the picture nearly still.
+pub fn Scene.build(mut s: Scene, g: pipe.sim.Game, dt: f32, aspect: f32, calm: bool) {
+    for list in mut s.lists { list.clear() }
+    s.aim_camera(g, dt, aspect, calm)
+    s.put(.Room, math.Mat4.IDENTITY, white(), 0.0)
+    s.put(.Screen, turned(-0.35, 3.05, pipe.room.WALL_Z + 0.42, 0.1, 0.0, 0.0).mul(scaled(2.24, 1.31, 1.0)), white(), 0.0)
+    s.put_deploy_light(g)
+    s.put_haze(g)
+    s.put_rain(g)
+    if g.phase is .Playing | .TimedOut { s.put_hero(g, dt) }
+    if g.phase is .Passed { s.put_hero(g, dt) }
+    s.put_foes(g)
+    s.put_effects(g)
+    s.put_reflections(g)
+}
+
+priv fn Scene.aim_camera(mut s: Scene, g: pipe.sim.Game, dt: f32, aspect: f32, calm: bool) {
+    let playing = !(g.phase is .Ready)
+    let want_x = if playing { g.player.x * 0.55 } else { std.f32.sin(g.now * 0.25) * 1.6 }
+    let want_z = if playing { g.player.z * 0.18 } else { 0.0 }
+    let follow = std.f32.min(1.0, dt * 4.5)
+    s.eye_x += (want_x - s.eye_x) * follow
+    s.eye_z += (want_z - s.eye_z) * follow
+    let power = g.fx.shake * g.fx.shake * (if calm { 0.08 } else { 0.85 })
+    let sx = std.f32.sin(g.now * 71.0) * power
+    let sy = std.f32.sin(g.now * 83.0 + 2.0) * power
+    let roll = std.f32.sin(g.now * 57.0 + 1.0) * power * 0.045
+    let eye = math.Vec3.new(s.eye_x + sx, 9.2 + sy, 14.9 + s.eye_z)
+    let focus = math.Vec3.new(s.eye_x + sx * 0.5, 1.2 + sy * 0.5, s.eye_z - 0.9)
+    let view = math.Mat4.look_at_rh(eye, focus, math.Vec3.new(std.f32.sin(roll), std.f32.cos(roll), 0.0))
+    let clip = math.Mat4.perspective_rh_no(0.506, aspect, 2.0, 60.0).mul(view)
+    let danger = g.phase is .Playing && g.clock < 15.0
+    let flicker = if danger && !calm { 0.86 + 0.14 * std.f32.sin(g.now * 9.0) } else { 1.0 }
+    let glow = pipe.fx.Tint.hex(g.player.hero.color(), 1.0)
+    let cells: [f32; 36] = [
+        clip.x_axis.x, clip.x_axis.y, clip.x_axis.z, clip.x_axis.w,
+        clip.y_axis.x, clip.y_axis.y, clip.y_axis.z, clip.y_axis.w,
+        clip.z_axis.x, clip.z_axis.y, clip.z_axis.z, clip.z_axis.w,
+        clip.w_axis.x, clip.w_axis.y, clip.w_axis.z, clip.w_axis.w,
+        eye.x, eye.y, eye.z, g.corruption,
+        g.player.x, 2.6, g.player.z + 1.0, if calm { g.fx.pulse * 0.2 } else { g.fx.pulse },
+        glow.r, glow.g, glow.b, g.now,
+        g.fx.blast.x, g.fx.blast.y, g.fx.blast.z, g.fx.blast_light,
+        g.fx.blast_tint.r, g.fx.blast_tint.g, g.fx.blast_tint.b, flicker,
+    ]
+    s.camera = cells
+}
+
+/// The tick over the Deploy door: red until the build is clean.
+priv fn Scene.put_deploy_light(mut s: Scene, g: pipe.sim.Game) {
+    let c = if g.phase is .Passed { pipe.fx.Tint.hex(0x2dff8f, 1.7) } else { pipe.fx.Tint.hex(0xff2a3c, 0.9) }
+    let x = pipe.room.DEPLOY_X
+    let z = pipe.room.WALL_Z + 0.12
+    s.put(.Streak, turned(x - 0.25, 1.9, z, 0.0, 0.0, 0.75).mul(scaled(0.14, 0.5, 0.08)), c, 0.0)
+    s.put(.Streak, turned(x + 0.22, 2.05, z, 0.0, 0.0, -0.7).mul(scaled(0.14, 0.95, 0.08)), c, 0.0)
+}
+
+/// Blocks growing out of the floor around the breach. Smashes send waves through them.
+priv fn Scene.put_haze(mut s: Scene, g: pipe.sim.Game) {
+    let shades: [pipe.fx.Tint; 4] = [
+        pipe.fx.Tint.hex(0x0a0304, 1.0), pipe.fx.Tint.hex(0x240709, 1.0), pipe.fx.Tint.hex(0x641018, 1.0), pipe.fx.Tint.hex(0xff5560, 1.0),
+    ]
+    let spread = g.corruption * 8.6
+    for col in 0..HAZE_COLS {
+        let x = -5.5 + col.to_f32() * 0.27
+        for row in 0..HAZE_ROWS {
+            let z = -3.7 + row.to_f32() * 0.3
+            let n = s.noise[col * HAZE_ROWS + row]
+            let far = std.f32.hypot((x - pipe.room.BREACH_X) * 0.8, z + 3.8)
+            let a = std.f32.clamp((spread - far + (n - 0.5) * 2.6) / 3.2, 0.0, 1.0)
+            if a > 0.02 {
+                let y = a * (n * n * 0.5 + 0.05) * (1.0 + 0.3 * std.f32.sin(g.now * 2.0 + n * 40.0))
+                for r in g.fx.ripples {
+                    let q = std.f32.hypot(x - r.x, z - r.z) - r.age * 8.0
+                    y += std.f32.exp(q * q * -2.2) * (1.0 - r.age / 0.6) * 0.8 * r.force * (0.4 + n)
+                }
+                let shade = if n > 0.965 { shades[3] } else if n > 0.8 { shades[2] } else if n > 0.35 { shades[1] } else { shades[0] }
+                s.put(.Cube, at(x, y * 0.5 - 0.004, z).mul(scaled(0.25, y, 0.28)), shade, 0.0)
+            }
+        }
+    }
+}
+
+/// Red data falling through the breach and off every error.
+priv fn Scene.put_rain(mut s: Scene, g: pipe.sim.Game) {
+    let reds: [pipe.fx.Tint; 3] = [pipe.fx.Tint.hex(0xff0f20, 0.6), pipe.fx.Tint.hex(0xff0f20, 1.1), pipe.fx.Tint.hex(0xff1626, 1.7)]
+    for i in 0..RAIN {
+        let k = i.to_u64() * 3
+        let a = s.noise[k]
+        let b = s.noise[k + 1]
+        let q = s.noise[k + 2]
+        let length = (0.3 + q * 1.6) * 0.5
+        let shade = reds[(i % 3).to_u64()]
+        if i < BREACH_RAIN {
+            if a < g.corruption * 1.6 {
+                let fall = std.f32.fract(g.now * (0.35 + q * 0.9) + b * 4.0)
+                let x = pipe.room.BREACH_X + (q - 0.5) * 3.0
+                s.put(.Streak, at(x, std.f32.max(3.6 - fall * 3.6, length), pipe.room.WALL_Z + 0.2 + b * b * 2.2).mul(scaled(0.035, length, 0.035)), shade, 0.0)
+            }
+        } else if g.foes.len() > 0 {
+            let f: pipe.sim.Foe = g.foes[i.to_u64() % g.foes.len()]
+            let size = f.kind.size()
+            let fall = std.f32.fract(g.now * (0.8 + q) + a * 3.0)
+            let y = f.y + 1.9 * size - fall * 1.6
+            s.put(.Streak, at(f.x + (a - 0.5) * 1.3 * size, std.f32.max(y, length * 0.6), f.z + (b - 0.5) * size).mul(scaled(0.035, length, 0.035)), shade, 0.0)
+        }
+    }
+}
+
+priv fn Scene.put_foes(mut s: Scene, g: pipe.sim.Game) {
+    for i in 0..g.foes.len() {
+        let f: pipe.sim.Foe = g.foes[i]
+        let k = i.to_f32()
+        let grow = std.f32.min(1.0, f.age / 0.25)
+        let hit = f.flash > 0.0
+        let wind = std.f32.clamp(f.windup / pipe.sim.WINDUP, 0.0, 1.0)
+        let size = f.kind.size() * grow
+        let wide = size * (if hit { 1.18 } else { 1.0 + wind * 0.16 })
+        let tall = size * (if hit { 0.8 } else { 1.0 + wind * 0.22 })
+        let hop = if wind > 0.0 { 0.0 } else { std.f32.abs(std.f32.sin(g.now * 13.0 + k)) * 0.09 }
+        let place = turned(f.x, f.y + hop, f.z, 0.0, f.yaw, 0.0)
+            .mul(math.Mat4.from_rotation_x(f.y * 0.8 - wind * 0.45))
+            .mul(math.Mat4.from_rotation_z(std.f32.sin(g.now * 12.0 + k) * 0.06 + f.y * 0.5))
+            .mul(scaled(wide, tall, wide))
+        let model: pipe.models.Model = match f.kind { .Mite | .Bug => .Mite, .Block => .Block, .Smell => .Smell }
+        // About to strike: pulse towards white so the player can read it and move.
+        let flash = if hit { 1.0 } else if wind > 0.0 { 0.18 + 0.3 * wind } else { 0.0 }
+        s.put(model, place, white(), flash)
+        s.on_floor(.Shade, f.x, 0.05, f.z, 1.7 * size, 1.3 * size, white(), 0.75 - std.f32.min(0.5, f.y * 0.2))
+    }
+}
+
+priv fn Scene.put_hero(mut s: Scene, g: pipe.sim.Game, dt: f32) {
+    let p = g.player
+    let t = g.now
+    let facing = if std.f32.sin(p.aim) < -0.15 { -OPEN_STANCE } else { OPEN_STANCE }
+    s.stance += (facing - s.stance) * std.f32.min(1.0, dt * 18.0)
+    let turn = s.stance
+    let pace = std.f32.min(1.0, std.f32.hypot(p.vx, p.vz) / 2.5)
+    let run = if p.act is .Run | .Cut { pace } else { 0.0 }
+    let size: f32 = match p.hero { .Lin => 1.22, .Enforce => 1.32, .Looker => 1.27 }
+    let wide = size
+    let tall = size
+    if p.act is .Blink {
+        let k = if p.t < pipe.sim.BLINK_OUT { 1.0 - p.t / pipe.sim.BLINK_OUT } else { std.f32.min(1.0, (p.t - pipe.sim.BLINK_OUT) / 0.1) }
+        wide = size * std.f32.max(0.06, k)
+    }
+    if p.act is .Jump && p.t > 0.55 { tall = size * (1.0 - 0.25 * std.f32.sin(std.f32.min(1.0, (p.t - 0.55) / 0.22) * std.f32.PI)) }
+    let bob = std.f32.abs(std.f32.sin(t * 13.0)) * 0.1 * run * (if p.hero is .Looker { 0.4 } else { 1.0 })
+    let float_up = if p.hero is .Looker { 0.06 + std.f32.sin(t * 2.0) * 0.05 } else { 0.0 }
+    let root = turned(p.x, p.y + bob + float_up, p.z, 0.0, p.aim - turn, 0.0)
+        .mul(math.Mat4.from_rotation_x(0.14 * run))
+        .mul(scaled(wide, tall, wide))
+    // Flicker while safe after a hit.
+    let flash = if p.safe > 0.0 && std.f32.fract(p.safe * 5.0) > 0.5 { 0.5 } else { 0.0 }
+    match p.hero {
+        .Lin => s.put_lin(p, root, turn, run, t, flash),
+        .Enforce => s.put_enforce(p, root, turn, t, flash),
+        .Looker => s.put_looker(p, root, turn, t, flash),
+    }
+    s.on_floor(.Shade, p.x, 0.055, p.z, 2.3, 1.7, white(), 0.8 - std.f32.min(0.55, p.y * 0.2))
+}
+
+priv fn Scene.put_lin(mut s: Scene, p: pipe.sim.Player, root: math.Mat4, turn: f32, run: f32, t: f32, flash: f32) {
+    let dashing = p.act is .Dash
+    s.put(.LinBody, root, white(), flash)
+    s.put(.LinHead, root.mul(turned(0.0, 1.68, 0.0, -0.12, 0.0, 0.0)), white(), flash)
+    let sway = 0.15 + std.f32.sin(t * 9.0) * 0.1 + 0.7 * run + (if dashing { 1.0 } else { 0.0 })
+    s.put(.LinCape, root.mul(turned(0.0, 1.18, -0.24, sway, 0.0, 0.0)), white(), flash)
+    let lift: f32 = -0.3
+    let swing: f32 = 0.0
+    let thrust: f32 = 0.0
+    if p.act is .Cut {
+        let e = std.f32.min(1.0, p.t / 0.125)
+        let left = p.charges[0]
+        lift = (match left { 3 => -0.7, 2 => 0.5, 1 => -0.3, _ => 0.0 }) * (1.0 - e)
+        swing = (match left { 3 => 1.0, 2 => -1.0, 1 => 0.7, _ => 0.0 }) * (1.0 - 2.0 * e)
+        thrust = (if left == 0 { 0.5 } else { 0.2 }) * std.f32.sin(e * std.f32.PI)
+    }
+    if dashing { lift = 0.0 }
+    let arm = root.mul(at(0.36, 1.0, 0.12)).mul(math.Mat4.from_rotation_y(turn + swing)).mul(turned(0.0, 0.0, thrust, lift, 0.0, 0.0))
+    s.put(.LinArm, arm, white(), flash)
+}
+
+priv fn Scene.put_enforce(mut s: Scene, p: pipe.sim.Player, root: math.Mat4, turn: f32, t: f32, flash: f32) {
+    s.put(.EnforceBody, root, white(), flash)
+    s.put(.EnforceHead, root.mul(turned(0.0, 2.08 + std.f32.sin(t * 2.0) * 0.025, 0.05, -0.28, 0.0, 0.0)), white(), flash)
+    let hero = p.hero
+    let loading = if p.charges[1] == 0 { std.f32.sin((1.0 - p.reload[1] / hero.reload()) * std.f32.PI) } else { 0.0 }
+    let gun = root
+        .mul(at(0.38, 1.0, 0.52 - 0.3 * p.recoil))
+        .mul(math.Mat4.from_rotation_y(turn - 0.4 * loading))
+        .mul(math.Mat4.from_rotation_x(0.08 - 0.6 * p.recoil + 0.7 * loading))
+    s.put(.EnforceGun, gun, white(), flash)
+    if p.act is .Jump && p.t < 0.42 {
+        let flame = pipe.fx.Tint.hex(0x3fe0ff, 2.0)
+        let long = 0.9 + 0.35 * std.f32.sin(t * 60.0)
+        s.put(.Cone, root.mul(turned(-0.32, -0.2, -0.72, -QUARTER, 0.0, 0.0)).mul(scaled(0.4, 0.4, long)), flame, 0.0)
+        s.put(.Cone, root.mul(turned(0.32, -0.2, -0.72, -QUARTER, 0.0, 0.0)).mul(scaled(0.4, 0.4, long)), flame, 0.0)
+    }
+}
+
+priv fn Scene.put_looker(mut s: Scene, p: pipe.sim.Player, root: math.Mat4, turn: f32, t: f32, flash: f32) {
+    s.put(.LookerBody, root, white(), flash)
+    s.put(.LookerHead, root.mul(turned(0.0, 1.72, 0.0, -0.3, std.f32.sin(t * 1.1) * 0.12, 0.0)), white(), flash)
+    let charge: f32 = if p.act is .Charge { std.f32.min(1.0, p.t / 0.38) } else if p.act is .Beam { 1.0 } else { 0.0 }
+    let staff = root.mul(at(0.64, 0.95, 0.48)).mul(math.Mat4.from_rotation_y(turn)).mul(math.Mat4.from_rotation_x(0.75 * std.f32.min(1.0, charge * 1.4)))
+    s.put(.LookerStaff, staff, white(), flash)
+    let gem = 1.0 + std.f32.sin(t * 3.0) * 0.1 + charge * 1.2
+    s.put(.LookerGem, staff.mul(turned(0.0, 1.42, 0.0, 0.0, t * 3.0, 0.0)).mul(scaled(gem, gem, gem)), white(), 0.0)
+    let (ux, uz) = std.f32.sin_cos(p.aim)
+    let from = turned(p.x + ux * 1.75, 1.8, p.z + uz * 1.75, 0.0, p.aim, 0.0)
+    if p.act is .Charge { s.put(.Rod, from.mul(scaled(0.03, 0.03, 9.5)), pipe.fx.Tint.hex(0xff62c8, 0.5 + charge * 0.6), 0.0) }
+    if p.act is .Beam {
+        let fade = std.f32.clamp((pipe.sim.BEAM_SECONDS - p.t) * 6.0, 0.0, 1.0)
+        let r = (1.0 + 0.25 * std.f32.sin(t * 50.0)) * fade
+        let long = std.f32.min(1.0, p.t * 9.0) * 11.0 + 0.01
+        s.put(.Rod, from.mul(scaled(0.48 * r + 0.01, 0.48 * r + 0.01, long)), pipe.fx.Tint.hex(0xff3fb8, 0.4 * fade), 0.0)
+        s.put(.Rod, from.mul(scaled(0.18 * r + 0.01, 0.18 * r + 0.01, long)), pipe.fx.Tint.hex(0xffe6f7, 1.8 * fade), 0.0)
+    }
+}
+
+priv fn Scene.put_effects(mut s: Scene, g: pipe.sim.Game) {
+    for c in g.fx.chunks {
+        if c.life > 0.0 {
+            let k = std.f32.min(1.0, c.life / 0.35)
+            let m = turned(c.pos.x, c.pos.y, c.pos.z, c.turn_x, c.turn_y, 0.0).mul(math.Mat4.from_scale(c.size.scale(k)))
+            s.put(.Chunk, m, c.tint, c.glow)
+        }
+    }
+    for p in g.fx.sparks {
+        if p.life > 0.0 {
+            let k = p.life / p.span
+            let v = p.vel.length()
+            let dir = p.vel.normalize_or_zero()
+            let m = math.Mat4.from_rotation_translation(math.Quat.from_rotation_arc(math.Vec3.Z, dir), p.pos)
+            s.put(.Streak, m.mul(scaled(0.05 * k, 0.05 * k, std.f32.max(0.05, v * p.stretch * k))), p.tint, 0.0)
+        }
+    }
+    for f in g.fx.flashes {
+        let k = std.f32.clamp(f.life / f.span, 0.0, 1.0)
+        let open = 1.0 + (f.grow - 1.0) * (1.0 - k * k * k)
+        let m = f.place.mul(math.Mat4.from_rotation_z(f.spin * (1.0 - k)))
+        // A rod keeps its length while it thins out.
+        let size = if f.model is .Rod { math.Vec3.new(f.size.x * open, f.size.y * open, f.size.z) } else { f.size.scale(open) }
+        s.put(f.model, m.mul(math.Mat4.from_scale(size)), dimmed(f.tint, k), 0.0)
+    }
+    for d in g.fx.stains { s.on_floor(.Pool, d.x, 0.07, d.z, d.size * 1.5, d.size, dimmed(d.tint, d.life * 0.45), 0.0) }
+}
+
+priv fn dimmed(c: pipe.fx.Tint, k: f32) -> pipe.fx.Tint { pipe.fx.Tint { r: c.r * k, g: c.g * k, b: c.b * k } }
+
+/// Lights smeared on a wet floor. Much cheaper than drawing the room twice.
+priv fn Scene.put_reflections(mut s: Scene, g: pipe.sim.Game) {
+    let breach = 0.12 + g.corruption * 0.42
+    s.on_floor(.Pool, pipe.room.BREACH_X, 0.06, -0.9, 4.6, 8.0, pipe.fx.Tint.hex(0xff0f20, breach), 0.0)
+    s.put(.Pool, at(pipe.room.BREACH_X, 1.9, pipe.room.WALL_Z + 0.9).mul(scaled(7.0, 6.0, 1.0)), pipe.fx.Tint.hex(0xff0f20, breach * 0.55), 0.0)
+    for i in 0..9u32 { s.on_floor(.Pool, i.to_f32() * 3.2 - 12.8, 0.058, -1.6, 1.5, 6.5, pipe.fx.Tint.hex(0xff2230, 0.16), 0.0) }
+    if !(g.phase is .Ready) { s.on_floor(.Pool, g.player.x, 0.065, g.player.z + 0.5, 3.2, 2.4, pipe.fx.Tint.hex(g.player.hero.color(), 0.22), 0.0) }
+}
