@@ -8,3 +8,4 @@
 *.obj
 /pipeline_game
 /web/pipe.wasm
+.wrangler/

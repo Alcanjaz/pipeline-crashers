@@ -1,0 +1,7 @@
+{
+  "name": "pipe-crashers",
+  "compatibility_date": "2026-12-23",
+  "workers_dev": false,
+  "assets": { "directory": "./web" },
+  "routes": [{ "pattern": "pipecrashers.alexisch.dev", "custom_domain": true }]
+}

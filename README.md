@@ -8,3 +8,9 @@ The game is written in [Blood](https://github.com/anomalyco/blood) and compiled 
     blood test
 
 Needs Blood and `wasm-ld` (`brew install lld`). Add `?stats` to the address to see the frame rate.
+
+## Deploy
+
+    node serve.mjs --build && npx wrangler@4.177.0 deploy
+
+Publishes `web/` to https://pipecrashers.alexisch.dev as static files on Cloudflare (`wrangler.jsonc`). The build comes first because `web/pipe.wasm` is not in git.
