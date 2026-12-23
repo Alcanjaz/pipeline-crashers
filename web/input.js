@@ -26,6 +26,17 @@ export function onTap(button, act) {
   button.addEventListener('click', e => { if (e.timeStamp - tappedAt > 600) act(); });
 }
 
+/** Keeps iPhones from zooming in when the screen is tapped fast. Safari ignores the page's own zoom limits. */
+export function stopTapZoom(target) {
+  let last = -1000;
+  target.addEventListener('touchend', e => {
+    const quick = e.timeStamp - last < 400;
+    last = e.timeStamp;
+    // A cancelled touch sends no click, and the settings need theirs.
+    if (quick && e.cancelable && !e.target.closest('label')) e.preventDefault();
+  }, { passive: false });
+}
+
 export function createInput({ zone, stick, action, rapid, swap }) {
   const knob = stick.firstElementChild;
   const keys = new Set();

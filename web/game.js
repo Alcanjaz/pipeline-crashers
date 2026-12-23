@@ -1,6 +1,6 @@
 // Loads the Blood game, feeds it input, and shows what it returns.
 import { createRenderer } from './render.js';
-import { createInput, onTap } from './input.js';
+import { createInput, onTap, stopTapZoom } from './input.js';
 import { createAudio } from './audio.js';
 
 const MAX_INSTANCES = 3200;
@@ -159,6 +159,7 @@ try { renderer = createRenderer(canvas, game.models); } catch (e) { fail(e); }
 canvas.addEventListener('webglcontextlost', e => e.preventDefault());
 canvas.addEventListener('webglcontextrestored', () => { renderer = createRenderer(canvas, game.models); fit(); });
 
+stopTapZoom(document);
 const input = createInput({ zone: $('stick-zone'), stick: $('stick'), action: $('action'), rapid: $('rapid'), swap: $('swap') });
 const updateHud = createHud();
 const pacer = createPacer(() => fit());

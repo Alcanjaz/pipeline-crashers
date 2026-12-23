@@ -12,7 +12,8 @@
   --side-r: max(18px, env(safe-area-inset-right, 0px));
   --bottom: max(16px, env(safe-area-inset-bottom, 0px));
 }
-* { box-sizing: border-box; }
+/* No double-tap zoom anywhere. Pinching still works on the menus. */
+* { box-sizing: border-box; touch-action: manipulation; }
 [hidden] { display: none !important; }
 html {
   -webkit-tap-highlight-color: transparent;
@@ -34,7 +35,6 @@ button {
   font: inherit;
   color: inherit;
   cursor: pointer;
-  touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
