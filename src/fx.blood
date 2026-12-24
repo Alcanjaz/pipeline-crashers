@@ -45,16 +45,18 @@ pub struct Flash { model: pipe.models.Model, place: math.Mat4, size: math.Vec3, 
 @derive(Copy)
 pub struct Stain { x: f32, z: f32, size: f32, life: f32, tint: Tint }
 
-/// Burnt floor in front of the shotgun.
+/// Burnt floor in front of the shotgun or under Looker's blast. `long` stretches it along `yaw`.
 @derive(Copy)
-pub struct Scorch { x: f32, z: f32, yaw: f32, size: f32, life: f32 }
+pub struct Scorch { x: f32, z: f32, yaw: f32, size: f32, long: f32 = 1.0, life: f32, ember: Tint }
 
-/// A terminal symbol thrown by the shotgun. Loose ones move in small jumps, like a stuttering picture.
+/// A terminal symbol thrown by a hero's move. Loose ones move in small jumps, like a stuttering picture.
 @derive(Copy)
 pub struct Symbol {
     pos: math.Vec3, vel: math.Vec3, size: f32, life: f32, span: f32, fall: f32 = 0.0, drag: f32, seed: u32, tint: Tint
     /// The character it shows, or zero for a loose one that keeps changing.
     code: u32 = 0
+    /// Seconds before it appears.
+    wait: f32 = 0.0
 }
 
 /// A wave through the floor blocks.
@@ -216,6 +218,8 @@ pub fn Fx.settle(mut fx: Fx, dt: f32) {
     fx.shake = std.f32.max(0.0, fx.shake - dt * 2.3)
     fx.kick = fx.kick.scale(std.f32.exp(dt * -11.0))
     fx.blast_light *= std.f32.exp(dt * -14.0)
+    // Symbols keep appearing, so a blow that freezes the picture still shows its whole shape.
+    for b in mut fx.symbols { if b.wait > 0.0 { b.wait -= dt } }
 }
 
 pub fn Fx.step(mut fx: Fx, dt: f32) {
@@ -244,7 +248,7 @@ pub fn Fx.step(mut fx: Fx, dt: f32) {
     for s in mut fx.stains { s.life -= dt / 1.6 }
     fx.stains.retain { s => s.life > 0.0 }
     for b in mut fx.symbols {
-        if b.life > 0.0 {
+        if b.life > 0.0 && b.wait <= 0.0 {
             b.life -= dt
             b.vel = b.vel.scale(std.f32.exp(dt * -b.drag))
             b.vel.y -= b.fall * dt

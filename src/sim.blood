@@ -213,6 +213,9 @@ pub fn Game.new(seed: u32) -> Game {
     }
 }
 
+/// How big symbols are drawn. The intro films the heroes up close, so there they are smaller.
+pub fn Game.close_up(g: Game) -> f32 { if g.stage.on { 0.7 } else { 1.0 } }
+
 /// PROTOTYPE (intro): puts a hero on the stage with every attack ready.
 pub fn Game.place(mut g: Game, hero: u32, x: f32, z: f32, aim: f32, drop: bool) {
     let h: Hero = match hero { 0 => .Lin, 1 => .Enforce, _ => .Looker }
@@ -804,6 +807,7 @@ priv fn Game.start_rapid(mut g: Game, steering: bool) {
     } else if hero is .Enforce {
         g.set_landing(if steering { 4.2 } else { 0.0 })
         g.events |= EVENT_JUMP
+        pipe.symbols.takeoff(mut g.fx, g.player.x, g.player.z, g.close_up())
         g.begin(.Jump)
     } else {
         g.set_landing(5.0)
@@ -826,12 +830,16 @@ priv fn Game.step_cut(mut g: Game) {
         g.player.z += uz * 0.35
         g.events |= if last { EVENT_FINISHER } else { EVENT_SLASH }
         let tilt: f32 = match left % 4 { 0 => -0.9, 3 => -2.1, 2 => -1.2, _ => -1.57 }
+        let side: f32 = if left % 2 == 0 { -1.0 } else { 1.0 }
+        // A blink of the blade's edge, then only symbols.
         g.fx.flash(pipe.fx.Flash {
             model: .Arc
             place: at_yaw(g.player.x + ux * 0.4, 1.2, g.player.z + uz * 0.4, g.player.aim - 1.570_796_4).mul(math.Mat4.from_rotation_x(tilt))
-            size: math.Vec3.splat(if last { 1.4 } else { 1.12 }), grow: 1.0, spin: if left % 2 == 0 { 0.9 } else { -0.9 }
-            life: 0.2, span: 0.2, tint: pipe.fx.Tint.hex(0xffb04a, 1.9)
+            size: math.Vec3.splat(if last { 1.4 } else { 1.12 }), grow: 1.0, spin: -0.9 * side
+            life: 0.06, span: 0.06, tint: pipe.fx.Tint.hex(pipe.symbols.LIN, 0.22)
         })
+        let slope: f32 = match left % 4 { 0 => 0.55, 3 => 0.45, 2 => -0.35, _ => 0.0 }
+        pipe.symbols.slash(mut g.fx, g.player.x, g.player.z, g.player.aim, side, slope, left, last, g.close_up())
         g.sweep(2.7, 1.25, if last { 2.0 } else { 1.0 }, if last { 8.0 } else { 3.0 }, 2.0)
     }
     if g.player.t >= CUT_BEAT { g.begin(.Run) }
@@ -847,16 +855,12 @@ priv fn Game.step_dash(mut g: Game) {
     if p.beat == 0 {
         g.player.beat = 1
         g.pierce(reach, 0.85, 3.0, 7.0, 3.0, 0.6)
-        let mid_x = (p.from_x + p.to_x) * 0.5
-        let mid_z = (p.from_z + p.to_z) * 0.5
-        let yaw = std.f32.atan2(p.to_x - p.from_x, p.to_z - p.from_z)
-        let heights: [f32; 3] = [0.5, 1.1, 1.7]
-        for y in heights {
-            g.fx.flash(pipe.fx.Flash {
-                model: .Streak, place: at_yaw(mid_x, y, mid_z, yaw), size: math.Vec3.new(0.08, 0.15, reach)
-                grow: 1.0, spin: 0.0, life: 0.4, span: 0.4, tint: pipe.fx.Tint.hex(0xff9a35, 1.6)
-            })
-        }
+        // The cut itself, thin and gone at once.
+        g.fx.flash(pipe.fx.Flash {
+            model: .Streak, place: at_yaw((p.from_x + p.to_x) * 0.5, 0.95, (p.from_z + p.to_z) * 0.5, std.f32.atan2(p.to_x - p.from_x, p.to_z - p.from_z))
+            size: math.Vec3.new(0.05, 0.05, reach), grow: 1.0, spin: 0.0, life: 0.22, span: 0.22, tint: pipe.fx.Tint.hex(pipe.symbols.LIN, 1.2)
+        })
+        pipe.symbols.dash(mut g.fx, math.Vec2.new(p.from_x, p.from_z), math.Vec2.new(p.to_x, p.to_z), DASH_SECONDS, g.close_up())
     }
     let u = std.f32.min(1.0, p.t / DASH_SECONDS)
     g.player.x = std.f32.lerp(p.from_x, p.to_x, u)
@@ -916,13 +920,10 @@ priv fn Game.shot_blast(mut g: Game, mx: f32, mz: f32, aim: f32, k: f32, knock: 
         let size = g.rng.range(0.42, 0.62)
         let lift = g.rng.range(-0.5, 2.2)
         let life = g.rng.range(0.5, 0.8)
-        for i in 0..word.len() {
-            g.fx.symbol(pipe.fx.Symbol {
-                pos: math.Vec3.new(mx + sa * 0.6 + i.to_f32() * size * 0.62, y + (w.to_f32() - 2.0) * 0.16, mz + ca * 0.6)
-                vel: math.Vec3.new(sa * v, lift, ca * v), size, life: life + i.to_f32() * 0.03, span: life, drag: 5.0, seed: w
-                tint: if w % 2 == 0 { bone } else { blue }, code: word.byte(i).to_u32()
-            })
-        }
+        pipe.symbols.word(mut g.fx, word, pipe.fx.Symbol {
+            pos: math.Vec3.new(mx + sa * 0.6, y + (w.to_f32() - 2.0) * 0.16, mz + ca * 0.6)
+            vel: math.Vec3.new(sa * v, lift, ca * v), size, life, span: life, drag: 5.0, seed: w, tint: if w % 2 == 0 { bone } else { blue }
+        })
     }
     for i in 0..130u32 {
         let (sa, ca) = std.f32.sin_cos(aim + g.rng.range(-0.6, 0.6))
@@ -943,7 +944,7 @@ priv fn Game.shot_blast(mut g: Game, mx: f32, mz: f32, aim: f32, k: f32, knock: 
             tint: if i % 4 == 0 { blue } else { pipe.fx.Tint.hex(0x1a0a0e, 1.0) }, glow: if i % 4 == 0 { 1.0 } else { 0.0 }
         })
     }
-    g.fx.scorch(pipe.fx.Scorch { x: mx + ux * 1.7 * k, z: mz + uz * 1.7 * k, yaw: aim, size: k, life: 1.0 })
+    g.fx.scorch(pipe.fx.Scorch { x: mx + ux * 1.7 * k, z: mz + uz * 1.7 * k, yaw: aim, size: k, life: 1.0, ember: pipe.fx.Tint.hex(0x2fd8ff, 1.0) })
     g.fx.impact(math.Vec3.new(mx + ux, 1.2, mz + uz), 1.15 * k, pipe.fx.Tint.hex(0x6fdcff, 1.0))
     g.fx.blast_light = 3.0
     g.fx.kick = math.Vec2.new(ux * -0.9 * knock, uz * -0.9 * knock)
@@ -969,9 +970,10 @@ priv fn Game.step_jump(mut g: Game) {
 priv fn Game.slam(mut g: Game) {
     let p = g.player
     g.events |= EVENT_SLAM
-    g.fx.shockwave(p.x, p.z, 4.4, pipe.fx.Tint.hex(0x4fdcff, 1.9))
-    g.fx.shockwave(p.x, p.z, 2.8, pipe.fx.Tint.hex(0xffffff, 1.2))
+    g.fx.shockwave(p.x, p.z, 4.4, pipe.fx.Tint.hex(pipe.symbols.ENFORCE, 0.45))
     g.fx.impact(math.Vec3.new(p.x, 0.4, p.z), 1.6, pipe.fx.Tint.hex(0x6fe0ff, 1.0))
+    g.fx.blast_light = 3.0
+    pipe.symbols.slam(mut g.fx, p.x, p.z, g.close_up())
     let floor = pipe.fx.Tint.hex(0x6a4a4a, 1.0)
     for i in 0..24u32 {
         let (sa, ca) = std.f32.sin_cos(i.to_f32() / 24.0 * std.f32.TAU)
@@ -999,24 +1001,20 @@ priv fn Game.fire_beam(mut g: Game) {
     g.events |= EVENT_BEAM
     let (ux, uz) = std.f32.sin_cos(g.player.aim)
     g.fx.impact(math.Vec3.new(g.player.x + ux * 2.0, 1.5, g.player.z + uz * 2.0), 0.85, pipe.fx.Tint.hex(0xff4fc0, 1.0))
+    // Like the shotgun, it sheds little light.
+    g.fx.blast_light = 3.0
+    pipe.symbols.blast(mut g.fx, g.player.x, g.player.z, g.player.aim, BEAM_REACH, g.close_up())
 }
 
 pub const BEAM_SECONDS: f32 = 0.45
+pub const BEAM_REACH: f32 = 11.0
 
 priv fn Game.step_beam(mut g: Game) {
     let due = std.num.min(4u32, 1 + (g.player.t / 0.1).to_u32())
     while g.player.beat < due {
         g.player.beat += 1
-        g.pierce(11.0, 0.7, 1.15, 5.0, 2.0, 0.0)
-        let (ux, uz) = std.f32.sin_cos(g.player.aim)
-        for _ in 0..8u32 {
-            let u = g.rng.range(1.5, 9.0)
-            g.fx.spark(pipe.fx.Spark {
-                pos: math.Vec3.new(g.player.x + ux * u, 1.7, g.player.z + uz * u)
-                vel: math.Vec3.new(g.rng.range(-4.0, 4.0), g.rng.range(-1.0, 6.0), g.rng.range(-4.0, 4.0))
-                life: 0.25, span: 0.25, stretch: 0.07, fall: 9.0, tint: pipe.fx.Tint.hex(0xff8ad6, 1.6)
-            })
-        }
+        g.pierce(BEAM_REACH, 0.7, 1.15, 5.0, 2.0, 0.0)
+        pipe.symbols.blast_spray(mut g.fx, g.player.x, g.player.z, g.player.aim, BEAM_REACH, g.player.beat, g.close_up())
     }
     if g.player.t >= BEAM_SECONDS { g.begin(.Run) }
 }
@@ -1027,20 +1025,7 @@ priv fn Game.step_blink(mut g: Game) {
     let p = g.player
     if p.t >= BLINK_OUT && p.beat == 0 {
         g.player.beat = 1
-        let pink = pipe.fx.Tint.hex(0xff4fc0, 1.1)
-        let ends: [math.Vec2; 2] = [math.Vec2.new(p.from_x, p.from_z), math.Vec2.new(p.to_x, p.to_z)]
-        for e in ends {
-            g.fx.flash(pipe.fx.Flash {
-                model: .Rod, place: pipe.mesh.turned(e.x, 0.0, e.y, -1.570_796_4, 0.0, 0.0), size: math.Vec3.new(0.55, 0.55, 5.0)
-                grow: 0.05, spin: 0.0, life: 0.35, span: 0.35, tint: pink
-            })
-        }
-        for _ in 0..18u32 {
-            g.fx.spark(pipe.fx.Spark {
-                pos: math.Vec3.new(p.from_x + g.rng.range(-0.6, 0.6), g.rng.range(0.0, 2.4), p.from_z + g.rng.range(-0.4, 0.4))
-                vel: math.Vec3.new(0.0, g.rng.range(3.0, 9.0), 0.0), life: 0.4, span: 0.4, stretch: 0.09, fall: 0.0, tint: pink
-            })
-        }
+        pipe.symbols.blink(mut g.fx, math.Vec2.new(p.from_x, p.from_z), math.Vec2.new(p.to_x, p.to_z), g.close_up())
         g.player.x = p.to_x
         g.player.z = p.to_z
     }

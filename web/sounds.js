@@ -90,9 +90,44 @@ function notes(seconds, list, shape, length) {
   return out;
 }
 
+// The beat the symbols jump at on screen (`put_symbols` in src/scene.blood).
+const BEAT = 1 / 22;
+const lift = (low, octaves) => (b, roll) => low * 2 ** (roll * octaves);
+/**
+ * Plays `hit` so that it sticks and breaks up like a corrupted recording: stuck beats play its
+ * first moment again, quieter each time, square-wave chirps run between, and it gets rougher.
+ * `pitch(beat, roll)` gives each chirp its pitch.
+ */
+function stick(seconds, hit, { seed, pitch, chirp = 0.38, ring = 0.42, echo = 0.32, push = 1.3 }) {
+  const pick = rng(seed);
+  const beats = Array.from({ length: Math.ceil(seconds / BEAT) }, (_, b) => ({ stuck: b < 6 ? b % 3 !== 0 : pick() > 0.1, hz: pitch(b, Math.abs(pick())), chirps: b > 0 && pick() > -0.45 }));
+  const data = tone(square);
+  let held = 0;
+  return make(seconds, (t, i) => {
+    const b = Math.floor(t / BEAT), into = t - b * BEAT, { stuck, hz, chirps } = beats[b];
+    const x = (stuck ? hit[Math.floor(into * RATE)] * 1.1 * fall(t, echo) : hit[i]) ?? 0;
+    const beep = data(hz * (into < BEAT / 2 ? 1 : 1.5)) * (chirps ? chirp * fall(t, ring) : 0);
+    // Fewer and rougher samples as it goes on.
+    if (i % (1 + Math.min(11, b * 2)) === 0) held = Math.round(drive(push * (x + beep)) * 16) / 16;
+    return held;
+  });
+}
+
 const EFFECTS = {
-  slash: () => level(add(whoosh(0.13, 1800, 6500, 3), metal(0.1, [3100, 4650]), 0.015, 0.12), 0.32),
-  finisher: () => level(add(whoosh(0.34, 1200, 7500, 5), metal(0.32, [1760, 2637, 4186]), 0.03, 0.35), 0.5),
+  slash: () => {
+    // Dry and short: it plays up to eight times a second.
+    const noise = rng(3), f = filter(1.4), ping = tone();
+    const cut = make(0.17, t => 2.2 * f(noise(), 2200 + 5200 * Math.min(1, t / 0.03)).band * fall(t, 0.03) + 0.35 * ping(3100) * fall(t, 0.012));
+    return level(stick(0.17, cut, { seed: 5, pitch: lift(900, 1.6), chirp: 0.3, ring: 0.07, echo: 0.09 }), 0.25);
+  },
+  finisher: () => {
+    const noise = rng(5), f = filter(0.9), body = tone(), blade = metal(0.5, [1760, 2637, 4186]);
+    const cut = make(0.5, (t, i) => {
+      const thump = body(62 + 240 * fall(t, 0.02)) * fall(t, 0.09);
+      return drive(2.4 * (1.1 * f(noise(), 700 + 8800 * fall(t, 0.05)).low * fall(t, 0.06) + thump + 0.4 * growl(1.4 * thump) * fall(t, 0.08) + 0.4 * blade[i]));
+    });
+    return level(stick(0.5, cut, { seed: 13, pitch: lift(420, 2.6), chirp: 0.34, ring: 0.2, echo: 0.18 }), 0.38);
+  },
   chip: () => {
     const noise = rng(11), f = filter(1.2), body = tone();
     return level(make(0.08, t => f(noise(), 2600).band * fall(t, 0.012) + body(240) * fall(t, 0.016) * 0.7), 0.3);
@@ -104,55 +139,72 @@ const EFFECTS = {
   smash3: () => level(shatter(0.4, 0.9, 58), 0.6),
   bigSmash: () => level(shatter(0.7, 0.6, 77), 0.85),
   shot: () => {
-    // A clean, heavy hit, which then sticks and breaks up like a corrupted recording.
-    const noise = rng(91), pick = rng(97), f = filter(0.8), body = tone(), sub = tone();
+    const noise = rng(91), f = filter(0.8), body = tone(), sub = tone();
     const hit = make(0.95, t => {
       const crack = f(noise(), 380 + 11000 * fall(t, 0.035)).low * fall(t, 0.06);
       const boom = body(34 + 210 * fall(t, 0.028)) * fall(t, 0.16) + 0.6 * sub(46) * fall(t, 0.2);
       return drive(3.4 * (1.5 * crack + boom + 0.5 * growl(1.6 * boom) * fall(t, 0.14)));
     });
-    // The same beat the symbols jump at on screen (`put_symbols` in src/scene.blood).
-    const BEAT = 1 / 22;
-    const beats = Array.from({ length: 21 }, (_, b) => ({ stuck: b < 6 ? b % 3 !== 0 : pick() > 0.1, hz: 260 * 2 ** (Math.abs(pick()) * 3.6), chirps: b > 0 && pick() > -0.45 }));
-    const data = tone(square);
-    let held = 0;
-    const out = make(0.95, (t, i) => {
-      const b = Math.floor(t / BEAT), into = t - b * BEAT, { stuck, hz, chirps } = beats[b];
-      // Stuck beats play the first moment of the hit again, quieter each time.
-      const x = stuck ? hit[Math.floor(into * RATE)] * 1.1 * fall(t, 0.32) : hit[i];
-      const chirp = data(hz * (into < BEAT / 2 ? 1 : 1.5)) * (chirps ? 0.38 * fall(t, 0.42) : 0);
-      // Fewer and rougher samples as it goes on.
-      if (i % (1 + Math.min(11, b * 2)) === 0) held = Math.round(drive(1.3 * (x + chirp)) * 16) / 16;
-      return held;
-    });
+    const out = stick(0.95, hit, { seed: 97, pitch: lift(260, 3.6) });
     // The pump: back, then forward.
     add(out, metal(0.07, [1500, 2300, 3900]), 0.4, 0.16);
     return level(add(out, metal(0.08, [1150, 2050, 3300]), 0.51, 0.2), 1);
   },
-  jump: () => level(whoosh(0.5, 240, 2600, 101, 1.1), 0.5),
+  jump: () => {
+    // Boosters: a kick, then a rush and chirps that climb with Enforce.
+    const noise = rng(101), f = filter(0.9), body = tone(), rush = whoosh(0.5, 300, 3000, 103, 1.1);
+    const kick = make(0.5, (t, i) => drive(1.8 * (body(60 + 170 * fall(t, 0.03)) * fall(t, 0.09) + 1.1 * f(noise(), 500 + 5000 * fall(t, 0.04)).low * fall(t, 0.06) + 1.6 * rush[i])));
+    return level(stick(0.5, kick, { seed: 107, pitch: b => 240 * 2 ** (b * 0.28), chirp: 0.3, ring: 0.4, echo: 0.16 }), 0.34);
+  },
   slam: () => {
-    const noise = rng(111), f = filter(0.7), body = tone();
-    return level(make(0.95, t => {
-      const thump = body(38 + 110 * fall(t, 0.06)) * fall(t, 0.22);
-      return drive(1.8 * (thump + 0.45 * growl(1.4 * thump) * fall(t, 0.2) + 1.5 * f(noise(), 320 + 4200 * fall(t, 0.08)).low * fall(t, 0.16)));
-    }), 0.95);
+    // Lower and longer than the shotgun: all weight first, then it sticks.
+    const noise = rng(111), f = filter(0.7), body = tone(), sub = tone();
+    const hit = make(1.05, t => {
+      const thump = body(36 + 120 * fall(t, 0.05)) * fall(t, 0.24) + 0.5 * sub(41) * fall(t, 0.3);
+      return drive(2.4 * (thump + 0.5 * growl(1.5 * thump) * fall(t, 0.2) + 1.4 * f(noise(), 300 + 5200 * fall(t, 0.07)).low * fall(t, 0.13)));
+    });
+    return level(stick(1.05, hit, { seed: 113, pitch: lift(180, 3), chirp: 0.32, ring: 0.36, echo: 0.36 }), 0.95);
   },
   charge: () => {
-    const a = tone(saw), b = tone(saw), f = filter(3);
-    return level(make(0.4, t => { const u = t / 0.4, hz = 130 * 2 ** (u * 2.2); return f(a(hz) + b(hz * 1.503), 500 + 4200 * u * u).low * u; }), 0.38);
+    // The search being typed: a key and a higher chirp on every beat, over a rising hum.
+    const a = tone(saw), b = tone(saw), f = filter(3), data = tone(square), noise = rng(121), pick = rng(127);
+    const steps = Array.from({ length: 9 }, (_, n) => 330 * 2 ** (n * 0.26 + Math.abs(pick()) * 0.5));
+    let held = 0;
+    return level(make(0.4, (t, i) => {
+      const u = t / 0.4, n = Math.floor(t / BEAT), into = t - n * BEAT, hz = 130 * 2 ** (u * 2.2);
+      const hum = f(a(hz) + b(hz * 1.503), 500 + 4200 * u * u).low * u;
+      const key = noise() * fall(into, 0.003) * 0.8 + data(steps[n] * (into < BEAT / 2 ? 1 : 1.5)) * fall(into, 0.018) * (0.35 + 0.35 * u);
+      if (i % 5 === 0) held = Math.round(drive(1.2 * (0.7 * hum + key)) * 12) / 12;
+      return held;
+    }), 0.28);
   },
   beam: () => {
-    const a = tone(saw), b = tone(saw), c = tone(), noise = rng(131), f = filter(1.4);
-    return level(make(0.56, t => {
-      const hz = 98 + 260 * fall(t, 0.03), wobble = 1 + 0.02 * Math.sin(t * TAU * 31);
-      return drive(1.8 * (f(a(hz * wobble) + b(hz * 1.01) + noise() * 0.5, 900 + 5200 * fall(t, 0.16)).low + c(49)) * Math.min(1, (0.56 - t) / 0.2));
-    }), 0.7);
+    // One deep hit that breaks into a stream of data, chopped on the beat.
+    const a = tone(saw), b = tone(saw), sub = tone(), noise = rng(131), f = filter(1.4);
+    const hit = make(0.85, t => {
+      const boom = sub(41 + 190 * fall(t, 0.03)) * fall(t, 0.2);
+      const hz = 98 + 260 * fall(t, 0.03);
+      const gate = t < 2 * BEAT || (t / BEAT) % 1 < 0.6 ? 1 : 0.25;
+      const stream = f(a(hz) + b(hz * 1.507) + noise() * 0.7, 700 + 6400 * fall(t, 0.14)).low * gate * Math.min(1, Math.max(0, 0.62 - t) / 0.25);
+      return drive(2.4 * (1.2 * boom + 0.5 * growl(1.5 * boom) * fall(t, 0.15) + 0.8 * stream));
+    });
+    return level(stick(0.85, hit, { seed: 137, pitch: lift(390, 3), ring: 0.36, echo: 0.4 }), 0.8);
   },
   blink: () => {
-    const a = tone(), b = tone();
-    return level(make(0.24, t => { const hz = t < 0.09 ? 1900 * fall(t, 0.05) : 260 * 2 ** ((t - 0.09) * 22); return (a(hz) + 0.5 * b(hz * 2.01)) * Math.sin(Math.PI * t / 0.24); }), 0.4);
+    // Apart: chirps falling away. Together, once Looker is there: the same climbing back, and a knock.
+    const noise = rng(141), f = filter(1.2), body = tone();
+    const knock = make(0.34, t => {
+      const there = t - 2 * BEAT;
+      return f(noise(), 3800).band * fall(t, 0.02) * 1.4 + (there < 0 ? 0 : body(90 + 260 * fall(there, 0.02)) * fall(there, 0.05));
+    });
+    return level(stick(0.34, knock, { seed: 143, pitch: b => (b < 2 ? 2600 / 2 ** (b * 1.1) : 520 * 2 ** ((b - 2) * 0.55)), chirp: 0.5, ring: 0.24, echo: 0.12 }), 0.45);
   },
-  dash: () => level(add(whoosh(0.26, 5200, 700, 151, 1.3), metal(0.2, [2093, 3136]), 0.02, 0.16), 0.5),
+  dash: () => {
+    const rush = whoosh(0.36, 6000, 900, 151, 1.3), blade = metal(0.36, [2093, 3136]);
+    const noise = rng(153), f = filter(0.9);
+    const cut = make(0.36, (t, i) => 1.6 * f(noise(), 1200 + 7000 * fall(t, 0.03)).low * fall(t, 0.04) + 1.5 * rush[i] + 0.35 * blade[i]);
+    return level(stick(0.36, cut, { seed: 157, pitch: lift(700, 2.2), chirp: 0.32, ring: 0.16, echo: 0.16 }), 0.4);
+  },
   swap: () => {
     const body = tone();
     const out = make(0.3, t => (t < 0.13 ? 0 : body(60 + 110 * fall(t - 0.13, 0.03)) * fall(t - 0.13, 0.05)));
