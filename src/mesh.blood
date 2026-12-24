@@ -4,8 +4,8 @@ namespace pipe.mesh
 
 pub const FLOATS_PER_VERTEX: u64 = 10
 
-/// Linear colour plus a finish: `0` is lit with an ink outline, `-1` is lit without one, and
-/// anything above zero glows at that brightness.
+/// Linear colour plus a finish: `0` is gloss paint, `-1` is matte, anything above zero
+/// glows at that brightness, and the rest are the materials below.
 @derive(Copy)
 pub struct Paint { r: f32, g: f32, b: f32, finish: f32 = 0.0 }
 
@@ -14,13 +14,22 @@ pub fn to_linear(byte: u32) -> f32 {
     if c <= 0.04045 { c / 12.92 } else { std.f32.pow((c + 0.055) / 1.055, 2.4) }
 }
 
-/// An outlined colour from `0xRRGGBB`.
+/// Gloss paint from `0xRRGGBB`.
 pub fn Paint.hex(rgb: u32) -> Paint {
     Paint { r: to_linear(rgb >> 16 & 255), g: to_linear(rgb >> 8 & 255), b: to_linear(rgb & 255) }
 }
 
-/// The same colour without an ink outline, for inset details.
+/// The same colour, matte.
 pub fn Paint.flat(p: Paint) -> Paint { Paint { finish: -1.0, ..p } }
+
+/// Bare metal: mirrors the lights around it.
+pub fn Paint.metal(p: Paint) -> Paint { Paint { finish: -2.0, ..p } }
+/// Wet floor: mirrors the room.
+pub fn Paint.wet(p: Paint) -> Paint { Paint { finish: -3.0, ..p } }
+/// A tower with lit windows.
+pub fn Paint.windows(p: Paint) -> Paint { Paint { finish: -4.0, ..p } }
+/// A tower whose walls scroll a build log.
+pub fn Paint.logs(p: Paint) -> Paint { Paint { finish: -4.25, ..p } }
 
 /// The same colour, glowing.
 pub fn Paint.glow(p: Paint, gain: f32) -> Paint { Paint { finish: gain, ..p } }

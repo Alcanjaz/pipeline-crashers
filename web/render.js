@@ -1,6 +1,7 @@
 // Draws the frame that Blood describes: every model lives in one buffer, every frame is one
 // list of instances, and each model is a single instanced draw call.
 import * as glsl from './shaders.js';
+import { LOOK as look, paintGlyphs, paintSigns } from './looks.js';
 
 const VERTEX_FLOATS = 10;
 const INSTANCE_FLOATS = 16;
@@ -9,9 +10,10 @@ const INSTANCE_FLOATS = 16;
 const ROOM = 0, MITE = 1, SMELL = 3, LIN_BODY = 4, LOOKER_GEM = 14, CUBE = 15, CHUNK = 16, STREAK = 17;
 const RING = 18, ARC = 19, CONE = 20, ROD = 21, POOL = 22, SHADE = 23, SCREEN = 24;
 
-const INK = [0.0021, 0.0027, 0.0037];
-const ERROR_INK = [1.35, 0.0139, 0.0399];
-const SMELL_INK = [0.2389, 0.9, 0.0209];
+// Light caught on each figure's edge.
+const ERROR_EDGE = [2.6, 0.03, 0.08];
+const SMELL_EDGE = [0.4, 1.5, 0.04];
+const NO_EDGE = [0, 0, 0];
 
 function program(gl, vert, frag) {
   const p = gl.createProgram();
@@ -68,7 +70,7 @@ export function createRenderer(canvas, models) {
   const format = pickFormat(gl);
 
   const solid = program(gl, glsl.solidVert, glsl.solidFrag);
-  const hull = program(gl, glsl.hullVert, glsl.hullFrag);
+  const mirror = program(gl, glsl.mirrorVert, glsl.mirrorFrag);
   const flat = program(gl, glsl.flatVert, glsl.flatFrag);
   const shade = program(gl, glsl.flatVert, glsl.shadeFrag);
   const screen = program(gl, glsl.flatVert, glsl.screenFrag);
@@ -101,6 +103,20 @@ export function createRenderer(canvas, models) {
   gl.bindTexture(gl.TEXTURE_2D, signTexture);
   for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
   let signText = '';
+
+  const neonSigns = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, neonSigns);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, paintSigns());
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+
+  const glyphs = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, glyphs);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, paintGlyphs());
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
   let size = null;
   const target = (w, h) => {
@@ -138,7 +154,14 @@ export function createRenderer(canvas, models) {
     const fb = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     const buffers = [buffer(format.internal, w, h, gl.COLOR_ATTACHMENT0), buffer(gl.DEPTH_COMPONENT24, w, h, gl.DEPTH_ATTACHMENT)];
-    size = { w, h, fb, buffers, image, quarter, a, b, targets: [image, quarter, a, b] };
+    // The floor's mirror image, at half size.
+    const floor = target(small(w / 2), small(h / 2));
+    const depth = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, floor.w, floor.h);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+    buffers.push(depth);
+    size = { w, h, fb, buffers, image, quarter, a, b, floor, targets: [image, quarter, a, b, floor] };
   }
 
   let ranges = null;
@@ -160,6 +183,90 @@ export function createRenderer(canvas, models) {
     gl.uniform1f(prog.at.uTime, cam[27]);
     gl.uniform1f(prog.at.uCorruption, cam[19]);
     gl.uniform1f(prog.at.uGlitch, 0);
+    gl.uniform1f(prog.at.uFlip, 1);
+  }
+
+  /** Everything solid. The floor's mirror image uses the same list, upside down. */
+  function solids(prog, cam, calm, flip) {
+    const at = prog.at;
+    use(prog, cam);
+    gl.uniform1f(at.uFlip, flip);
+    gl.uniform3f(at.uEye, cam[16], cam[17], cam[18]);
+    gl.uniform3f(at.uHeroPos, cam[20], cam[21], cam[22]);
+    gl.uniform3f(at.uHeroColor, cam[24] * look.heroLight, cam[25] * look.heroLight, cam[26] * look.heroLight);
+    gl.uniform3f(at.uBlastPos, cam[28], cam[29], cam[30]);
+    gl.uniform3f(at.uBlastColor, cam[31] * cam[32], cam[31] * cam[33], cam[31] * cam[34]);
+    gl.uniform1f(at.uFlicker, cam[35]);
+    for (const [name, value] of [['uSky', look.sky], ['uGround', look.ground], ['uKey', look.key_], ['uEnvTop', look.envTop], ['uEnvLeft', look.envLeft], ['uEnvRight', look.envRight], ['uFog', look.fog]]) gl.uniform3fv(at[name], value);
+    gl.uniform3fv(at['uLampPos[0]'], look.lamps.flatMap(l => l.slice(0, 3)));
+    gl.uniform3fv(at['uLampColor[0]'], look.lamps.flatMap(l => l.slice(3)));
+    gl.uniform1f(at.uFogDensity, look.fogDensity);
+    gl.uniform1f(at.uRain, look.rain);
+    gl.uniform1f(at.uWet, look.wet);
+    gl.uniform2f(at.uSize, size.w, size.h);
+    gl.uniform1i(at.uMirror, 3);
+    gl.uniform1i(at.uGlyphs, 5);
+
+    // Nearest things first, so hidden floor and wall pixels are never shaded.
+    gl.uniform1f(at.uRim, 1);
+    gl.uniform1f(at.uChunk, 0);
+    gl.uniform3f(at.uEdge, ...[24, 25, 26].map(i => 0.35 + cam[i] * look.heroEdge));
+    draw(LIN_BODY, LOOKER_GEM);
+    gl.uniform1f(at.uRim, 0);
+    gl.uniform1f(at.uGlitch, calm ? 0.35 : 1);
+    gl.uniform3fv(at.uEdge, ERROR_EDGE);
+    draw(MITE, SMELL - 1);
+    gl.uniform3fv(at.uEdge, SMELL_EDGE);
+    draw(SMELL);
+    gl.uniform3fv(at.uEdge, NO_EDGE);
+    gl.uniform1f(at.uGlitch, 0);
+    gl.uniform1f(at.uChunk, 1);
+    draw(CHUNK);
+    gl.uniform1f(at.uChunk, 0);
+    // The floor blocks are too low to show in the mirror.
+    if (flip > 0) draw(CUBE);
+    draw(ROOM);
+  }
+
+  function screens(cam, flip) {
+    use(screen, cam);
+    gl.uniform1f(screen.at.uFlip, flip);
+    gl.uniform1i(screen.at.uImage, 0);
+    gl.uniform1i(screen.at.uSigns, 4);
+    gl.uniform1i(screen.at.uGlyphs, 5);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, signTexture);
+    draw(SCREEN);
+  }
+
+  function mirrorPass(cam, calm) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, size.floor.fb);
+    gl.viewport(0, 0, size.floor.w, size.floor.h);
+    gl.clearColor(...look.fog, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.cullFace(gl.FRONT);
+    solids(mirror, cam, calm, -1);
+    gl.cullFace(gl.BACK);
+    gl.disable(gl.CULL_FACE);
+    use(flat, cam);
+    gl.uniform1f(flat.at.uFlip, -1);
+    gl.uniform1f(flat.at.uSoft, 0);
+    draw(STREAK);
+    screens(cam, -1);
+    gl.depthMask(false);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    use(flat, cam);
+    gl.uniform1f(flat.at.uFlip, -1);
+    gl.uniform1f(flat.at.uSoft, 0);
+    draw(ARC);
+    draw(ROD);
+    gl.uniform1f(flat.at.uSoft, 2);
+    draw(CONE);
+    gl.disable(gl.BLEND);
+    gl.enable(gl.CULL_FACE);
+    gl.depthMask(true);
+    gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
   }
 
   function pass(prog, to, image, dx, dy) {
@@ -204,56 +311,32 @@ export function createRenderer(canvas, models) {
     // A fresh buffer each frame, so the phone never waits for the last frame to finish with it.
     gl.bufferData(gl.ARRAY_BUFFER, instances, gl.DYNAMIC_DRAW);
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, size.fb);
-    gl.viewport(0, 0, size.w, size.h);
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, glyphs);
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, neonSigns);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, null);
     gl.depthMask(true);
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
     gl.disable(gl.BLEND);
-    gl.clearColor(0.0008, 0.0003, 0.0004, 1);
+    mirrorPass(cam, calm);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, size.floor.tex);
+    gl.activeTexture(gl.TEXTURE0);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, size.fb);
+    gl.viewport(0, 0, size.w, size.h);
+    gl.clearColor(...look.fog, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-
-    // Nearest things first, so hidden floor and wall pixels are never shaded.
-    use(solid, cam);
-    gl.uniform3f(solid.at.uEye, cam[16], cam[17], cam[18]);
-    gl.uniform3f(solid.at.uHeroPos, cam[20], cam[21], cam[22]);
-    gl.uniform3f(solid.at.uHeroColor, cam[24], cam[25], cam[26]);
-    gl.uniform3f(solid.at.uBlastPos, cam[28], cam[29], cam[30]);
-    gl.uniform3f(solid.at.uBlastColor, cam[31] * cam[32], cam[31] * cam[33], cam[31] * cam[34]);
-    gl.uniform1f(solid.at.uFlicker, cam[35]);
-    gl.uniform1f(solid.at.uRim, 1);
-    gl.uniform1f(solid.at.uChunk, 0);
-    draw(LIN_BODY, LOOKER_GEM);
-    gl.uniform1f(solid.at.uRim, 0);
-    gl.uniform1f(solid.at.uGlitch, calm ? 0.35 : 1);
-    draw(MITE, SMELL);
-    gl.uniform1f(solid.at.uGlitch, 0);
-    gl.uniform1f(solid.at.uChunk, 1);
-    draw(CHUNK);
-    gl.uniform1f(solid.at.uChunk, 0);
-    draw(CUBE);
-    draw(ROOM);
-
-    use(hull, cam);
-    gl.cullFace(gl.FRONT);
-    gl.uniform1f(hull.at.uWidth, 0.045);
-    gl.uniform3fv(hull.at.uInk, INK);
-    draw(LIN_BODY, LOOKER_GEM);
-    gl.uniform1f(hull.at.uGlitch, calm ? 0.35 : 1);
-    gl.uniform3fv(hull.at.uInk, ERROR_INK);
-    draw(MITE, SMELL - 1);
-    gl.uniform1f(hull.at.uWidth, 0.035);
-    gl.uniform3fv(hull.at.uInk, SMELL_INK);
-    draw(SMELL);
-    gl.cullFace(gl.BACK);
+    solids(solid, cam, calm, 1);
 
     use(flat, cam);
     gl.uniform1f(flat.at.uSoft, 0);
     draw(STREAK);
     gl.disable(gl.CULL_FACE);
-    use(screen, cam);
-    gl.bindTexture(gl.TEXTURE_2D, signTexture);
-    draw(SCREEN);
+    screens(cam, 1);
 
     gl.depthMask(false);
     gl.enable(gl.BLEND);
@@ -297,6 +380,8 @@ export function createRenderer(canvas, models) {
     gl.uniform1f(post.at.uCorruption, cam[19] * (calm ? 0.3 : 1));
     gl.uniform1f(post.at.uPulse, cam[23]);
     gl.uniform1f(post.at.uCalm, calm ? 1 : 0);
+    gl.uniform1f(post.at.uBloom, look.bloom);
+    gl.uniform1i(post.at.uGlyphs, 5);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 

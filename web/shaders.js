@@ -5,6 +5,16 @@ precision highp float;
 precision highp int;
 `;
 
+const GLYPH = `
+// One character from the picture made by paintGlyphs in web/looks.js. at counts cells, up is up.
+uniform sampler2D uGlyphs;
+float glyph(float code, vec2 at, vec2 dx, vec2 dy) {
+  vec2 cell = vec2(1.0 / 16.0, 1.0 / 6.0), f = fract(at);
+  code = clamp(floor(code), 1.0, 94.0);
+  return textureGrad(uGlyphs, (vec2(mod(code, 16.0), floor(code / 16.0)) + vec2(f.x, 1.0 - f.y)) * cell, dx * cell, dy * cell).r;
+}
+`;
+
 // Matches the vertex and instance layouts written by src/mesh.blood and src/scene.blood.
 const INPUTS = `
 layout(location=0) in vec3 aPos;
@@ -17,7 +27,7 @@ layout(location=6) in vec3 iZ;
 layout(location=7) in vec3 iPos;
 layout(location=8) in vec4 iTint;
 uniform mat4 uClip;
-uniform float uTime, uCorruption, uGlitch;
+uniform float uTime, uCorruption, uGlitch, uFlip;
 float hash1(float n) { return fract(sin(n * 91.7) * 437.55); }
 vec3 place(vec3 p) {
   vec3 w = iX * p.x + iY * p.y + iZ * p.z + iPos;
@@ -28,13 +38,15 @@ vec3 place(vec3 p) {
   }
   return w;
 }
+// The mirror pass draws the world upside down, as wet floor shows it.
+vec4 project(vec3 w) { return uClip * vec4(w.x, w.y * uFlip, w.z, 1.0); }
 // Right for scaled parts too, as long as the axes stay perpendicular.
 vec3 turn(vec3 n) {
   return normalize(iX * (n.x / max(dot(iX, iX), 1e-8)) + iY * (n.y / max(dot(iY, iY), 1e-8)) + iZ * (n.z / max(dot(iZ, iZ), 1e-8)));
 }
 `;
 
-export const solidVert = HEAD + INPUTS + `
+const solidVertBody = INPUTS + `
 out vec3 vWorld, vNormal, vColor;
 flat out float vFinish, vExtra;
 void main() {
@@ -43,54 +55,158 @@ void main() {
   vColor = aColor * iTint.rgb;
   vFinish = aFinish;
   vExtra = iTint.a;
-  gl_Position = uClip * vec4(vWorld, 1.0);
+  gl_Position = project(vWorld);
+  #ifdef MIRROR
+  // The floor can't mirror itself.
+  if (aFinish == -3.0) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
+  #endif
 }`;
 
-export const solidFrag = HEAD + `
+// Finishes, from src/mesh.blood: above 0 glows, 0 painted, -1 matte, -2 bare metal, -3 wet floor,
+// -4 tower with windows, -4.25 tower with a scrolling log.
+const solidFragBody = GLYPH + `
 in vec3 vWorld, vNormal, vColor;
 flat in float vFinish, vExtra;
-uniform vec3 uEye, uHeroPos, uHeroColor, uBlastPos, uBlastColor;
-uniform float uCorruption, uFlicker, uRim, uChunk;
+uniform vec3 uEye, uHeroPos, uHeroColor, uBlastPos, uBlastColor, uEdge;
+uniform float uCorruption, uFlicker, uRim, uChunk, uTime, uGlitch;
+uniform vec3 uSky, uGround, uKey, uEnvTop, uEnvLeft, uEnvRight, uFog;
+uniform vec3 uLampPos[3], uLampColor[3];
+uniform float uFogDensity, uWet, uRain;
+uniform sampler2D uMirror;
+uniform vec2 uSize;
 out vec4 color;
 const vec3 KEY_DIR = normalize(vec3(-5.0, 11.0, 6.0));
-// Three hard steps of light, like inked comics.
-float steps3(float d) { return d < -0.3333 ? 0.275 : d < 0.3333 ? 0.588 : 0.922; }
-vec3 lamp(vec3 n, vec3 at, vec3 tint, float range, float decay) {
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.98, 78.23))) * 43758.5); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+vec3 diffuse, shine;
+void lamp(vec3 n, vec3 v, vec3 at, vec3 tint, float range, float decay, float tight) {
   vec3 to = at - vWorld;
   float d = max(length(to), 0.35);
+  vec3 l = to / d;
   float edge = clamp(1.0 - pow(d / range, 4.0), 0.0, 1.0);
-  return tint * steps3(dot(n, to / d)) * pow(d, -decay) * edge * edge;
+  vec3 power = tint * pow(d, -decay) * edge * edge;
+  diffuse += power * max(0.0, (dot(n, l) + 0.25) * 0.8);
+  shine += power * pow(max(0.0, dot(n, normalize(l + v))), tight) * tight * 0.02;
+}
+// What bare metal sees around it: a light strip above, one colour on each side.
+vec3 around(vec3 d) {
+  vec3 c = mix(uGround, uSky, d.y * 0.5 + 0.5);
+  c += uEnvTop * smoothstep(0.5, 0.62, d.y) * smoothstep(0.92, 0.8, d.y);
+  c += uEnvLeft * smoothstep(0.35, 0.8, -d.x) * smoothstep(-0.25, 0.1, d.y);
+  c += uEnvRight * smoothstep(0.35, 0.8, d.x) * smoothstep(-0.25, 0.1, d.y);
+  return c;
+}
+vec3 fogged(vec3 c) {
+  if (uFogDensity == 0.0) return c;
+  float deep = max(0.0, distance(uEye, vWorld) - 21.0) + max(0.0, -vWorld.y) * 1.2;
+  return mix(uFog * (1.0 + 0.08 * max(0.0, -vWorld.y)), c, exp(-deep * uFogDensity));
+}
+vec3 windows(vec3 n) {
+  vec3 c = vColor * (uSky * 2.0 + 0.05);
+  if (abs(n.y) > 0.5) return c;
+  vec2 at = vec2(abs(n.z) > 0.5 ? vWorld.x : vWorld.z + 31.0, vWorld.y) / vec2(0.34, 0.46);
+  vec2 cell = floor(at), f = fract(at);
+  float pick = hash(cell + floor(vWorld.z * 0.2)), floorLit = hash(vec2(cell.y, floor(at.x / 9.0)));
+  if (pick > 0.42 + 0.4 * floorLit) {
+    float shape = step(0.16, f.x) * step(f.x, 0.84) * step(0.25, f.y) * step(f.y, 0.8);
+    float tone = hash(cell.yx + 7.0);
+    vec3 tint = 0.5 * (tone < 0.6 ? vec3(0.62, 0.03, 0.035) : tone < 0.88 ? vec3(0.8, 0.2, 0.07) : vec3(0.95, 0.6, 0.42));
+    c += tint * shape * (0.18 + 0.75 * hash(cell + 3.0));
+  }
+  return c;
+}
+// A build log scrolling up the wall.
+vec3 logs(vec3 n) {
+  vec3 c = vColor * (uSky * 2.0 + 0.05);
+  vec2 flatAt = vec2(abs(n.z) > 0.5 ? vWorld.x : vWorld.z + 31.0, vWorld.y) / vec2(0.21, 0.36);
+  vec2 dx = dFdx(flatAt), dy = dFdy(flatAt);
+  if (abs(n.y) > 0.5) return c;
+  vec2 at = flatAt - vec2(0.0, uTime * 0.7);
+  vec2 cell = floor(at);
+  float width = floor(4.0 + 12.0 * hash(vec2(cell.y, 3.0)));
+  float word = hash(vec2(floor(cell.x / 4.0), cell.y));
+  if (mod(cell.x, 16.0) > width || word < 0.2) return c;
+  float mark = glyph(hash(cell) * 94.0, at, dx, dy);
+  // One line in eight is an error.
+  vec3 tint = hash(vec2(cell.y, 9.0)) > 0.87 ? vec3(1.3, 0.06, 0.07) : vec3(0.42, 0.1, 0.075);
+  return c + tint * mark;
 }
 void main() {
-  if (vFinish > 0.0) { color = vec4(mix(vColor * vFinish, vec3(1.6), uChunk > 0.5 ? 0.0 : vExtra), 1.0); return; }
+  #ifdef MIRROR
+  if (vWorld.y < 0.0) discard;
+  #endif
+  if (vFinish > 0.0) { color = vec4(fogged(mix(vColor * vFinish, vec3(1.6), uChunk > 0.5 ? 0.0 : vExtra)), 1.0); return; }
   if (uChunk > 0.5 && vExtra > 0.0) { color = vec4(vColor * vExtra, 1.0); return; }
   vec3 n = normalize(vNormal);
-  vec3 light = mix(vec3(0.0009, 0.0002, 0.0004), vec3(0.3, 0.032, 0.032), n.y * 0.5 + 0.5);
-  light += steps3(dot(n, KEY_DIR)) * vec3(0.62, 0.468, 0.434) * uFlicker;
-  light += lamp(n, vec3(3.2, 2.0, -3.6), vec3(1.0, 0.0048, 0.0144) * (4.0 + 20.0 * uCorruption) * uFlicker, 14.0, 1.6);
-  light += lamp(n, vec3(6.8, 2.4, 2.5), vec3(1.0, 0.008, 0.02) * 9.0, 12.0, 1.7);
-  // The hero carries this lamp for the room; up close it would burn out their own head.
-  light += lamp(n, uHeroPos, uHeroColor * (uRim > 0.5 ? 0.5 : 2.6), 5.0, 1.4);
-  light += lamp(n, uBlastPos, uBlastColor, 9.0, 1.6);
-  vec3 lit = vColor * light * 0.3183;
-  if (uRim > 0.5) {
-    float edge = 1.0 - abs(dot(n, normalize(uEye - vWorld)));
-    lit = lit * 1.05 + vColor * 0.2 + smoothstep(0.62, 0.82, edge) * 0.4;
+  if (vFinish < -4.1) { color = vec4(fogged(logs(n)), 1.0); return; }
+  if (vFinish < -3.5) { color = vec4(fogged(windows(n)), 1.0); return; }
+  bool ground = vFinish < -2.5;
+  float metal = ground ? 0.0 : vFinish < -1.5 ? 1.0 : vFinish < -0.5 ? 0.0 : 0.3;
+  float tight = metal > 0.5 ? 50.0 : metal > 0.1 ? 30.0 : 8.0;
+  vec3 v = normalize(uEye - vWorld);
+  float puddle = 0.0;
+  vec2 bump = vec2(0.0);
+  if (ground && n.y > 0.9) {
+    puddle = smoothstep(0.42, 0.6, noise(vWorld.xz * 0.55 + 3.0) * 0.7 + noise(vWorld.xz * 1.9) * 0.3);
+    bump = (vec2(noise(vWorld.xz * 7.0), noise(vWorld.xz * 7.0 + 31.0)) - 0.5) * mix(1.0, 0.12, puddle);
+    if (uRain > 0.5) {
+      // One raindrop ring per patch of floor.
+      vec2 at = vWorld.xz * 1.6, cell = floor(at);
+      float beat = uTime * 1.3 + hash(cell) * 9.0, age = fract(beat);
+      vec2 off = fract(at) - 0.3 - 0.4 * vec2(hash(cell + mod(floor(beat), 97.0)), hash(cell + 5.0 + mod(floor(beat), 97.0)));
+      float far = length(off);
+      bump += off / max(far, 0.01) * sin((far - age * 0.45) * 60.0) * smoothstep(0.07, 0.0, abs(far - age * 0.45)) * (1.0 - age) * 0.8;
+    }
+    n = normalize(n + vec3(bump.x, 0.0, bump.y) * 0.25);
+    tight = mix(14.0, 60.0, puddle);
   }
-  color = vec4(uChunk > 0.5 ? lit : mix(lit, vec3(1.6), vExtra), 1.0);
+  diffuse = mix(uGround, uSky, n.y * 0.5 + 0.5) * 3.0 + uKey * max(0.0, (dot(n, KEY_DIR) + 0.2) * 0.8) * uFlicker;
+  shine = uKey * pow(max(0.0, dot(n, normalize(KEY_DIR + v))), tight) * 1.2;
+  lamp(n, v, vec3(3.2, 2.0, -3.6), vec3(1.0, 0.0048, 0.0144) * (4.0 + 20.0 * uCorruption) * uFlicker, 14.0, 1.6, tight);
+  for (int i = 0; i < 3; i++) lamp(n, v, uLampPos[i], uLampColor[i], 13.0, 1.5, tight);
+  // The hero carries this lamp for the room; up close it would burn out their own head.
+  lamp(n, v, uHeroPos, uHeroColor * (uRim > 0.5 ? 0.25 : 1.0), 5.0, 1.4, tight);
+  lamp(n, v, uBlastPos, uBlastColor, 9.0, 1.6, tight);
+  if (ground) {
+    vec3 lit = vColor * diffuse * 0.3183 * mix(1.0, 0.45, puddle);
+    #ifndef MIRROR
+    if (vNormal.y > 0.9) {
+      vec2 at = gl_FragCoord.xy / uSize + bump * vec2(0.03, 0.05);
+      // Rough floor smears its mirror image towards the viewer, puddles keep it sharp.
+      float smear = mix(0.05, 0.004, puddle);
+      vec3 m = vec3(0.0);
+      for (int i = 0; i < 6; i++) m += min(texture(uMirror, at + vec2(0.0, (float(i) - 1.5 + bump.x) * smear * 0.6)).rgb, vec3(2.5));
+      lit += m / 6.0 * mix(0.28, 0.85, puddle) * uWet;
+    }
+    #endif
+    color = vec4(lit + shine * mix(0.05, 0.22, puddle), 1.0);
+    return;
+  }
+  float facing = max(0.0, dot(n, v));
+  vec3 mirrorTint = mix(vec3(0.05), vColor, metal);
+  mirrorTint += (1.0 - mirrorTint) * pow(1.0 - facing, 5.0) * (vFinish < -0.5 && metal < 0.5 ? 0.1 : 0.6);
+  vec3 lit = vColor * diffuse * 0.3183 * (1.0 - 0.7 * metal) + mirrorTint * (shine + around(reflect(-v, n)) * (0.4 + metal));
+  // Light catching the edge keeps every figure off the background, in place of an ink line.
+  float edge = 1.0 - abs(dot(n, v));
+  lit += uEdge * edge * edge * edge;
+  if (uRim > 0.5) lit += vColor * 0.12;
+  if (uGlitch > 0.0) {
+    // Errors are made of text: symbols flicker across them, a few slices at a time.
+    vec2 at = vWorld.xy / vec2(0.15, 0.25), cell = floor(at);
+    float beat = mod(floor(uTime * 5.0), 512.0);
+    float on = step(0.45, hash(vec2(cell.y, beat))) * step(0.35, hash(cell + beat * 0.7));
+    lit += uEdge * 0.7 * on * glyph(hash(cell + beat) * 94.0, at, dFdx(at), dFdy(at));
+  }
+  color = vec4(fogged(uChunk > 0.5 ? lit : mix(lit, vec3(1.6), vExtra)), 1.0);
 }`;
-
-// The ink line: the same shape grown along its normals and drawn inside out.
-export const hullVert = HEAD + INPUTS + `
-uniform float uWidth;
-void main() {
-  vec4 p = uClip * vec4(place(aPos) + turn(aNormal) * uWidth, 1.0);
-  gl_Position = aFinish == 0.0 ? p : vec4(0.0, 0.0, -2.0, 1.0);
-}`;
-export const hullFrag = HEAD + `
-uniform vec3 uInk;
-out vec4 color;
-void main() { color = vec4(uInk, 1.0); }`;
+export const solidVert = HEAD + solidVertBody;
+export const solidFrag = HEAD + solidFragBody;
+export const mirrorVert = HEAD + '#define MIRROR\n' + solidVertBody;
+export const mirrorFrag = HEAD + '#define MIRROR\n' + solidFragBody;
 
 // Flat colour. uSoft 1 fades from the middle of a square to its edge, 2 fades along a cone.
 export const flatVert = HEAD + INPUTS + `
@@ -101,7 +217,7 @@ void main() {
   vAt = aPos.xy * 2.0;
   vAlong = aPos.z;
   vTint = vec4(aColor * iTint.rgb, iTint.a);
-  gl_Position = uClip * vec4(place(aPos), 1.0);
+  gl_Position = project(place(aPos));
 }`;
 export const flatFrag = HEAD + `
 in vec2 vAt;
@@ -128,12 +244,27 @@ void main() {
   float fade = max(0.0, 1.0 - length(vAt));
   color = vec4(0.0, 0.0, 0.0, min(1.0, fade * 1.7) * vTint.a);
 }`;
-export const screenFrag = HEAD + `
+export const screenFrag = HEAD + GLYPH + `
 in vec2 vAt;
 in vec4 vTint;
-uniform sampler2D uImage;
+uniform sampler2D uImage, uSigns;
 out vec4 color;
-void main() { color = vec4(texture(uImage, vAt * 0.5 + 0.5).rgb * vTint.rgb * 1.1, 1.0); }`;
+void main() {
+  vec2 at = vAt * 0.5 + 0.5;
+  float id = vTint.a - 1.0;
+  if (id > 90.0) {
+    // One terminal character, cut out of the air. The quad spans a single cell.
+    vec2 cell = min(at, 0.999);
+    if (glyph(id - 98.5, cell, dFdx(at), dFdy(at)) < 0.4) discard;
+    color = vec4(vTint.rgb, 1.0);
+    return;
+  }
+  if (id < -0.5) { color = vec4(texture(uImage, at).rgb * vTint.rgb * 1.1, 1.0); return; }
+  // Signs 1 to 4 are wide, 5 to 8 are tall. See web/looks.js.
+  at.y = 1.0 - at.y;
+  vec2 spot = id < 3.5 ? vec2(at.x * 0.5, (id + at.y) * 0.25) : vec2(0.5 + (id - 4.0 + at.x) * 0.125, at.y);
+  color = vec4(texture(uSigns, spot).rgb * vTint.rgb * 1.15, 1.0);
+}`;
 
 export const quadVert = HEAD + `
 out vec2 vUv;
@@ -165,25 +296,32 @@ void main() {
     + (texture(uImage, vUv + uTexel * 3.2308) + texture(uImage, vUv - uTexel * 3.2308)) * 0.0703;
 }`;
 
-/** The broken-signal look: tearing, colour fringes, dripping light, dots in the darks. */
-export const postFrag = HEAD + `
+/** The broken-signal look: tearing, colour fringes and dripping light. */
+export const postFrag = HEAD + GLYPH + `
 in vec2 vUv;
 uniform sampler2D uImage, uBright, uGlow;
 uniform vec2 uSize;
-uniform float uTime, uCorruption, uPulse, uCalm;
+uniform float uTime, uCorruption, uPulse, uCalm, uBloom;
 out vec4 color;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.98, 78.23))) * 43758.5); }
 void main() {
   vec2 p = vUv;
+  float torn = 0.0;
   float beat = mod(floor(uTime * 10.0), 1024.0), band = floor(p.y * 42.0);
-  if (uCalm < 0.5 && hash(vec2(band, beat)) > 1.0 - uCorruption * uCorruption * (0.02 + 0.22 * uPulse))
+  if (uCalm < 0.5 && hash(vec2(band, beat)) > 1.0 - uCorruption * uCorruption * (0.02 + 0.22 * uPulse)) {
     p.x += (hash(vec2(band, beat + 3.0)) - 0.5) * 0.04 * uCorruption;
+    torn = 1.0;
+  }
   vec2 d = p - 0.5;
   float r2 = dot(d, d);
   vec2 split = d * r2 * (0.008 + 0.012 * uCorruption + 0.045 * uPulse);
   vec3 c = vec3(texture(uImage, p + split).r, texture(uImage, p).g, texture(uImage, p - split).b);
-  float column = floor(p.x * uSize.x / uSize.y * 190.0);
+  // Light from the breach runs down the picture as columns of symbols.
+  vec2 at = vec2(vUv.x * uSize.x / uSize.y * 70.0, vUv.y * 42.0);
+  vec2 step_ = vec2(70.0, 42.0) / uSize.y;
+  float column = floor(at.x);
   float drip = hash(vec2(column, mod(floor(uTime * 3.0), 1024.0)));
+  float mark = glyph(hash(floor(at) + beat * 0.13) * 94.0, at, vec2(step_.x, 0.0), vec2(0.0, step_.y));
   if (drip > 1.0 - uCorruption * 0.3) {
     vec3 run = vec3(0.0);
     for (int i = 1; i < 7; i++) {
@@ -194,12 +332,15 @@ void main() {
       float red = (q.r - max(q.g, q.b)) / max(top, 0.001);
       run = max(run, q * smoothstep(0.45, 0.85, red) * (1.0 - f / 7.0));
     }
-    c += run * 0.5 * uCorruption;
+    c += run * (0.12 + 1.1 * mark) * uCorruption;
   }
-  c += texture(uGlow, p).rgb * 0.45;
-  float l = dot(c, vec3(0.3, 0.6, 0.1));
-  vec2 cell = mat2(0.8, -0.6, 0.6, 0.8) * (vUv * uSize) / (uSize.y / 135.0);
-  c *= 1.0 - 0.3 * smoothstep(0.16, 0.02, l) * smoothstep(0.36, 0.26, length(fract(cell) - 0.5));
-  c = clamp(c * (1.0 - 1.05 * r2), 0.0, 1.0);
+  // A tear in the picture shows the text underneath.
+  if (torn > 0.5 && hash(vec2(floor(column / 5.0), band + beat)) > 0.45) c = mix(c * 0.35, vec3(1.1, 0.07, 0.1), mark);
+  c += texture(uGlow, p).rgb * uBloom + texture(uBright, p).rgb * uBloom * 0.15;
+  c *= 1.0 - 0.9 * r2;
+  // Too bright for the screen: keep the hue, and let only the hottest cores go white.
+  float peak = max(c.r, max(c.g, c.b));
+  c = mix(c / max(peak, 1.0), vec3(1.0), 0.75 * smoothstep(1.0, 7.0, peak));
+  c = clamp(c + (hash(vUv * uSize) - 0.5) * 0.002, 0.0, 1.0);
   color = vec4(mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)), 1.0);
 }`;

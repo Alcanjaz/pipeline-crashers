@@ -3,7 +3,7 @@ import { createRenderer } from './render.js';
 import { createInput, onTap, stopTapZoom } from './input.js';
 import { createAudio } from './audio.js';
 
-const MAX_INSTANCES = 3200;
+const MAX_INSTANCES = 4400;
 const INSTANCE_FLOATS = 16;
 const MODELS = 25;
 const CAMERA_FLOATS = 36;
