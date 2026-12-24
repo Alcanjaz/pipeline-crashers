@@ -235,7 +235,7 @@ in vec4 vTint;
 out vec4 color;
 void main() {
   float fade = max(0.0, 1.0 - length(vAt));
-  color = vec4(vTint.rgb, min(1.0, fade * 1.7) * vTint.a);
+  color = vec4(0.0, 0.0, 0.0, min(1.0, fade * 1.7) * vTint.a);
 }`;
 export const screenFrag = HEAD + GLYPH + `
 in vec2 vAt;

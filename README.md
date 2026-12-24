@@ -73,7 +73,7 @@ There are no model or sound files. Blood builds the models from simple shapes, a
 | `src/browser.blood` | The functions the page calls |
 | `web/game.js` | Loads the game, runs the loop and updates the menus and display |
 | `web/render.js`, `web/shaders.js` | WebGL2 drawing |
-| `web/marks.js` | Health bars and damage numbers |
+| `web/bars.js` | Health bars |
 | `web/input.js` | Touch and keyboard |
 | `web/audio.js`, `web/sounds.js` | Playing and generating sound |
 

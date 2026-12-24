@@ -168,24 +168,13 @@ pub fn frame(
     (n / pipe.scene.FLOATS_PER_INSTANCE).to_u32()
 }
 
-/// The hits since the last call and every living error, for the numbers and health bars.
-/// Starts with both counts; then 9 numbers per hit and 6 per error.
-@export("pc_marks")
-pub fn marks(app: u64, mut out: [f32]) -> u32 {
+/// Every living error, for the health bars: how many, then six numbers each.
+@export("pc_bars")
+pub fn bars(app: u64, mut out: [f32]) -> u32 {
     let .Some(a) = std.hot.try_box_take<App>(app) else { return 0 }
     defer { std.hot.box_put<App>(app, move a) }
-    out[0] = a.game.hits.len().to_f32()
-    out[1] = a.game.foes.len().to_f32()
-    let n: u64 = 2
-    for h in a.game.hits {
-        let cells: [f32; 9] = [
-            h.id.to_f32(), h.x, h.y, h.z, h.amount, h.factor, if h.killed { 1.0 } else { 0.0 }, if h.again { 1.0 } else { 0.0 }, h.hero.slot().to_f32(),
-        ]
-        for c in cells {
-            out[n] = c
-            n += 1
-        }
-    }
+    out[0] = a.game.foes.len().to_f32()
+    let n: u64 = 1
     for f in a.game.foes {
         let cells: [f32; 6] = [f.id.to_f32(), f.x, f.y + 1.45 * f.kind.size(), f.z, f.hp / f.full, f.kind.size()]
         for c in cells {
@@ -193,7 +182,6 @@ pub fn marks(app: u64, mut out: [f32]) -> u32 {
             n += 1
         }
     }
-    a.game.hits.clear()
     n.to_u32()
 }
 

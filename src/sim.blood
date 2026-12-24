@@ -67,10 +67,6 @@ pub struct Foe {
     id: u32 = 0, full: f32 = 0.0, flash_power: f32 = 1.0
 }
 
-/// One landed hit, for the damage numbers.
-@derive(Copy)
-pub struct Hit { id: u32, x: f32, y: f32, z: f32, amount: f32, factor: f32, killed: bool, again: bool, hero: Hero }
-
 pub const WINDUP: f32 = 0.55
 pub const STRIKE_REACH: f32 = 1.75
 
@@ -116,7 +112,7 @@ pub struct Game {
     wave: u32 = 1
     player: Player
     foes: Vec<Foe>
-    hits: Vec<Hit>, next_id: u32 = 0
+    next_id: u32 = 0
     fx: pipe.fx.Fx
     rng: pipe.rng.Rng
     /// Errors sent and smashed in this wave, and smashed in the whole run.
@@ -162,7 +158,7 @@ pub const EVENT_FINISHER: u32 = 65536
 
 pub fn Game.new(seed: u32) -> Game {
     Game {
-        player: Player {}, foes: [], hits: [], fx: pipe.fx.Fx.new(seed ^ 0x5bd1_e995)
+        player: Player {}, foes: [], fx: pipe.fx.Fx.new(seed ^ 0x5bd1_e995)
         rng: pipe.rng.Rng.new(seed), held: Input {}, stage: Stage {}
     }
 }
@@ -475,12 +471,6 @@ priv fn Game.strike(mut g: Game, i: u64, power: f32, ux: f32, uz: f32, force: f3
     f.vy = std.f32.max(f.vy, lift)
     g.foes[i] = f
     let at = math.Vec3.new(f.x, f.y + 0.6 * f.kind.size(), f.z)
-    if g.hits.len() < 64 {
-        g.hits.push(Hit {
-            id: f.id, x: f.x, y: f.y + 1.5 * f.kind.size(), z: f.z, amount, factor, killed: f.hp <= 0.0
-            again: g.player.act is .Beam && g.player.beat > 1, hero: g.player.hero
-        })
-    }
     if f.hp <= 0.0 {
         g.smashed += 1
         g.total_smashed += 1
@@ -772,77 +762,60 @@ priv fn Game.step_shoot(mut g: Game) {
     if g.player.t >= 0.32 { g.begin(.Run) }
 }
 
-/// The shotgun going off at the muzzle: fire, pellets, embers, smoke and burnt floor.
-/// `k` scales how big it looks. It never changes what is hit.
+/// The shotgun going off: words the type checker says, thrown whole, in a storm of loose symbols.
+/// It sheds little light. `k` scales the flash and the burnt floor. It never changes what is hit.
 priv fn Game.shot_blast(mut g: Game, mx: f32, mz: f32, aim: f32, k: f32, knock: f32) {
     let (ux, uz) = std.f32.sin_cos(aim)
     let y: f32 = 1.45
-    let muzzle = math.Vec3.new(mx, y, mz)
-    // A hard, spiky flash: one long tongue and shorter ones around it.
-    g.fx.flash(pipe.fx.Flash {
-        model: .Cone, place: at_yaw(mx, y, mz, aim), size: math.Vec3.new(3.4 * k, 3.4 * k, 5.2 * k)
-        grow: 1.25, spin: 0.0, life: 0.13, span: 0.13, tint: pipe.fx.Tint.hex(0xffc46a, 2.6)
-    })
-    for i in 0..7u32 {
-        let side = (i.to_f32() - 3.0) * 0.36 + g.rng.range(-0.1, 0.1)
-        let long = k * g.rng.range(2.0, 3.6) * (1.0 - std.f32.abs(side) * 0.3)
+    let blue = pipe.fx.Tint.hex(0x2fd8ff, 1.15)
+    let bone = pipe.fx.Tint.hex(0xffc9ae, 1.0)
+    let red = pipe.fx.Tint.hex(0xff1626, 1.4)
+    for i in 0..5u32 {
+        let side = (i.to_f32() - 2.0) * 0.3 + g.rng.range(-0.08, 0.08)
         g.fx.flash(pipe.fx.Flash {
-            model: .Cone, place: pipe.mesh.at(mx, y, mz).mul(math.Mat4.from_rotation_y(aim + side)).mul(math.Mat4.from_rotation_x(g.rng.range(-0.5, 0.25)))
-            size: math.Vec3.new(0.8 * k, 0.8 * k, long), grow: 1.5, spin: 0.0, life: 0.1, span: 0.1, tint: pipe.fx.Tint.hex(0xfff0c8, 3.0)
+            model: .Cone, place: pipe.mesh.at(mx, y, mz).mul(math.Mat4.from_rotation_y(aim + side))
+            size: math.Vec3.new(0.3, 0.3, g.rng.range(1.0, 2.2) * k), grow: 1.3, spin: 0.0, life: 0.07, span: 0.07, tint: pipe.fx.Tint.hex(0x9feaff, 1.0)
         })
     }
-    // Pellets, as far as the shot reaches.
-    for i in 0..9u32 {
-        let a = aim + (i.to_f32() - 4.0) * 0.125 + g.rng.range(-0.04, 0.04)
-        let tint = if i % 3 == 0 { pipe.fx.Tint.hex(0x7fe6ff, 1.6) } else { pipe.fx.Tint.hex(0xffd9a0, 1.5) }
-        g.fx.flash(pipe.fx.Flash {
-            model: .Rod, place: pipe.mesh.at(mx, y, mz).mul(math.Mat4.from_rotation_y(a)).mul(math.Mat4.from_rotation_x(g.rng.range(-0.04, 0.2)))
-            size: math.Vec3.new(0.055, 0.055, g.rng.range(3.4, 4.6)), grow: 0.1, spin: 0.0, life: 0.17, span: 0.17, tint
-        })
+    let words: [str; 7] = ["never", "TS2322", "strict", "!any", "TypeError", "exit 1", "reject"]
+    let from = g.rng.next() % 7
+    for w in 0..5u32 {
+        let word = words[((from + w) % 7).to_u64()]
+        let (sa, ca) = std.f32.sin_cos(aim + (w.to_f32() - 2.0) * 0.22)
+        let v = g.rng.range(13.0, 24.0)
+        let size = g.rng.range(0.42, 0.62)
+        let lift = g.rng.range(-0.5, 2.2)
+        let life = g.rng.range(0.5, 0.8)
+        for i in 0..word.len() {
+            g.fx.symbol(pipe.fx.Symbol {
+                pos: math.Vec3.new(mx + sa * 0.6 + i.to_f32() * size * 0.62, y + (w.to_f32() - 2.0) * 0.16, mz + ca * 0.6)
+                vel: math.Vec3.new(sa * v, lift, ca * v), size, life: life + i.to_f32() * 0.03, span: life, drag: 5.0, seed: w
+                tint: if w % 2 == 0 { bone } else { blue }, code: word.byte(i).to_u32()
+            })
+        }
     }
-    // The fireball rolls forward and swells, then turns to smoke.
-    for i in 0..9u32 {
-        let a = aim + g.rng.range(-0.45, 0.45)
-        let (sa, ca) = std.f32.sin_cos(a)
-        let v = g.rng.range(3.0, 17.0) * k
-        let life = g.rng.range(0.16, 0.34)
-        g.fx.puff(pipe.fx.Puff {
-            pos: muzzle, vel: math.Vec3.new(sa * v, g.rng.range(-0.5, 3.0), ca * v)
-            size: k * g.rng.range(1.3, 2.2), grow: 1.9, life, span: life, smoke: false
-            tint: if i < 3 { pipe.fx.Tint.hex(0xffe2a0, 2.2) } else if i < 6 { pipe.fx.Tint.hex(0xff8a24, 2.4) } else { pipe.fx.Tint.hex(0xff4410, 2.2) }
-        })
-    }
-    for _ in 0..10u32 {
+    for i in 0..130u32 {
         let (sa, ca) = std.f32.sin_cos(aim + g.rng.range(-0.6, 0.6))
-        let v = g.rng.range(2.0, 14.0) * k
-        let life = g.rng.range(0.5, 1.0)
-        g.fx.puff(pipe.fx.Puff {
-            pos: muzzle, vel: math.Vec3.new(sa * v, g.rng.range(0.0, 2.5), ca * v)
-            size: k * g.rng.range(0.9, 1.5), grow: 2.2, life, span: life, smoke: true, tint: pipe.fx.Tint.hex(0x4a3a3c, 1.0)
+        let v = g.rng.range(4.0, 36.0)
+        let life = g.rng.range(0.3, 1.1)
+        g.fx.symbol(pipe.fx.Symbol {
+            pos: math.Vec3.new(mx, y, mz), vel: math.Vec3.new(sa * v, g.rng.range(-3.0, 6.5), ca * v), size: g.rng.range(0.16, 0.4), life, span: life
+            drag: 4.5, fall: 8.0, seed: i, tint: if i % 9 < 5 { blue } else if i % 9 < 7 { bone } else { red }
         })
     }
-    for i in 0..34u32 {
-        let (sa, ca) = std.f32.sin_cos(aim + g.rng.range(-0.62, 0.62))
-        let v = g.rng.range(10.0, 32.0)
-        let life = g.rng.range(0.15, 0.42)
-        g.fx.spark(pipe.fx.Spark {
-            pos: muzzle, vel: math.Vec3.new(sa * v, g.rng.range(-2.0, 7.0), ca * v), life, span: life, stretch: 0.055, fall: 14.0
-            tint: if i % 4 == 0 { pipe.fx.Tint.hex(0x8fe9ff, 2.0) } else { pipe.fx.Tint.hex(0xffb347, 2.2) }
-        })
-    }
-    // Burning bits that bounce and settle with the rest of the wreckage.
-    for i in 0..12u32 {
+    // Real wreckage under the symbols, so the shot still has weight.
+    for i in 0..18u32 {
         let (sa, ca) = std.f32.sin_cos(aim + g.rng.range(-0.7, 0.7))
-        let v = g.rng.range(4.0, 13.0)
+        let v = g.rng.range(4.0, 14.0)
         g.fx.chunk(pipe.fx.Chunk {
             pos: math.Vec3.new(mx + ux * 0.8, 0.6, mz + uz * 0.8), vel: math.Vec3.new(sa * v, g.rng.range(2.0, 7.0), ca * v)
-            size: math.Vec3.splat(g.rng.range(0.05, 0.15)), spin_x: 11.0, spin_y: -9.0, life: g.rng.range(0.4, 1.1)
-            tint: if i % 2 == 0 { pipe.fx.Tint.hex(0xff7a1c, 1.0) } else { pipe.fx.Tint.hex(0x2a1a18, 1.0) }, glow: if i % 2 == 0 { 2.0 } else { 0.0 }
+            size: math.Vec3.splat(g.rng.range(0.06, 0.18)), spin_x: 11.0, spin_y: -9.0, life: g.rng.range(0.5, 1.4)
+            tint: if i % 4 == 0 { blue } else { pipe.fx.Tint.hex(0x1a0a0e, 1.0) }, glow: if i % 4 == 0 { 1.0 } else { 0.0 }
         })
     }
     g.fx.scorch(pipe.fx.Scorch { x: mx + ux * 1.7 * k, z: mz + uz * 1.7 * k, yaw: aim, size: k, life: 1.0 })
-    g.fx.shockwave(mx, mz, 2.6 * k, pipe.fx.Tint.hex(0xffb060, 1.3))
-    g.fx.impact(math.Vec3.new(mx + ux, 1.2, mz + uz), 1.15 * k, pipe.fx.Tint.hex(0xff9a40, 1.5))
+    g.fx.impact(math.Vec3.new(mx + ux, 1.2, mz + uz), 1.15 * k, pipe.fx.Tint.hex(0x6fdcff, 1.0))
+    g.fx.blast_light = 3.0
     g.fx.kick = math.Vec2.new(ux * -0.9 * knock, uz * -0.9 * knock)
 }
 

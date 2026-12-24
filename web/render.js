@@ -1,7 +1,7 @@
 // Draws the frame that Blood describes: every model lives in one buffer, every frame is one
 // list of instances, and each model is a single instanced draw call.
 import * as glsl from './shaders.js';
-import { createMarks } from './marks.js';
+import { createBarLayer } from './bars.js';
 import { LOOK as look, paintGlyphs, paintSigns } from './looks.js';
 
 const VERTEX_FLOATS = 10;
@@ -96,7 +96,7 @@ export function createRenderer(canvas, models) {
     gl.vertexAttribDivisor(i, 1);
   }
   const emptyVao = gl.createVertexArray();
-  const markLayer = createMarks(gl, program);
+  const barLayer = createBarLayer(gl, program);
 
   const sign = document.createElement('canvas');
   sign.width = 512;
@@ -303,7 +303,7 @@ export function createRenderer(canvas, models) {
   }
 
   /** `cam` is the camera array described in src/scene.blood. */
-  function render(instances, frameRanges, cam, calm, damage) {
+  function render(instances, frameRanges, cam, calm, bars) {
     if (gl.isContextLost() || !size) return;
     ranges = frameRanges;
     calls = 0;
@@ -384,8 +384,8 @@ export function createRenderer(canvas, models) {
     gl.uniform1f(post.at.uBloom, look.bloom);
     gl.uniform1i(post.at.uGlyphs, 5);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    // Drawn after the glitch pass, so numbers and bars are never torn.
-    markLayer.draw(damage, cam, size.w, size.h);
+    // Drawn after the glitch pass, so the bars are never torn.
+    barLayer.draw(bars, cam, size.w, size.h);
     calls++;
   }
 

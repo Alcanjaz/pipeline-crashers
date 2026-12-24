@@ -4,9 +4,9 @@ namespace pipe.fx
 
 pub const MAX_CHUNKS: u64 = 420
 pub const MAX_SPARKS: u64 = 300
-priv const MAX_FLASHES: u64 = 64
-priv const MAX_PUFFS: u64 = 60
+priv const MAX_FLASHES: u64 = 40
 priv const MAX_SCORCHES: u64 = 4
+priv const MAX_SYMBOLS: u64 = 420
 priv const MAX_STAINS: u64 = 14
 priv const MAX_RIPPLES: u64 = 5
 
@@ -45,13 +45,17 @@ pub struct Flash { model: pipe.models.Model, place: math.Mat4, size: math.Vec3, 
 @derive(Copy)
 pub struct Stain { x: f32, z: f32, size: f32, life: f32, tint: Tint }
 
-/// A round cloud facing the camera: fire glows, smoke covers.
-@derive(Copy)
-pub struct Puff { pos: math.Vec3, vel: math.Vec3, size: f32, grow: f32, life: f32, span: f32, tint: Tint, smoke: bool }
-
 /// Burnt floor in front of the shotgun.
 @derive(Copy)
 pub struct Scorch { x: f32, z: f32, yaw: f32, size: f32, life: f32 }
+
+/// A terminal symbol thrown by the shotgun. Loose ones move in small jumps, like a stuttering picture.
+@derive(Copy)
+pub struct Symbol {
+    pos: math.Vec3, vel: math.Vec3, size: f32, life: f32, span: f32, fall: f32 = 0.0, drag: f32, seed: u32, tint: Tint
+    /// The character it shows, or zero for a loose one that keeps changing.
+    code: u32 = 0
+}
 
 /// A wave through the floor blocks.
 @derive(Copy)
@@ -60,7 +64,7 @@ pub struct Ripple { x: f32, z: f32, age: f32, force: f32 }
 pub struct Fx {
     rng: pipe.rng.Rng
     chunks: Vec<Chunk>, sparks: Vec<Spark>, flashes: Vec<Flash>, stains: Vec<Stain>, ripples: Vec<Ripple>
-    puffs: Vec<Puff>, scorches: Vec<Scorch>
+    symbols: Vec<Symbol>, next_symbol: u64 = 0, scorches: Vec<Scorch>
     /// How far the camera is thrown by a shot.
     kick: math.Vec2
     next_chunk: u64 = 0, next_spark: u64 = 0
@@ -75,7 +79,7 @@ pub fn Fx.new(seed: u32) -> Fx {
     Fx {
         rng: pipe.rng.Rng.new(seed)
         chunks: [], sparks: [], flashes: [], stains: [], ripples: []
-        puffs: [], scorches: [], kick: math.Vec2.new(0.0, 0.0)
+        symbols: [], scorches: [], kick: math.Vec2.new(0.0, 0.0)
         blast: math.Vec3.ZERO, blast_tint: Tint { r: 1.0, g: 1.0, b: 1.0 }
     }
 }
@@ -86,7 +90,8 @@ pub fn Fx.clear(mut fx: Fx) {
     fx.flashes.clear()
     fx.stains.clear()
     fx.ripples.clear()
-    fx.puffs.clear()
+    fx.symbols.clear()
+    fx.next_symbol = 0
     fx.scorches.clear()
     fx.kick = math.Vec2.new(0.0, 0.0)
     fx.next_chunk = 0
@@ -115,7 +120,13 @@ pub fn Fx.spark(mut fx: Fx, s: Spark) {
 
 pub fn Fx.flash(mut fx: Fx, f: Flash) { if fx.flashes.len() < MAX_FLASHES { fx.flashes.push(f) } }
 
-pub fn Fx.puff(mut fx: Fx, p: Puff) { if fx.puffs.len() < MAX_PUFFS { fx.puffs.push(p) } }
+/// Adds a symbol, replacing the oldest once the pool is full.
+pub fn Fx.symbol(mut fx: Fx, b: Symbol) {
+    if fx.symbols.len() < MAX_SYMBOLS { fx.symbols.push(b) } else {
+        fx.symbols[fx.next_symbol] = b
+        fx.next_symbol = (fx.next_symbol + 1) % MAX_SYMBOLS
+    }
+}
 
 pub fn Fx.scorch(mut fx: Fx, s: Scorch) {
     if fx.scorches.len() >= MAX_SCORCHES {
@@ -232,13 +243,18 @@ pub fn Fx.step(mut fx: Fx, dt: f32) {
     fx.flashes.retain { f => f.life > 0.0 }
     for s in mut fx.stains { s.life -= dt / 1.6 }
     fx.stains.retain { s => s.life > 0.0 }
-    for p in mut fx.puffs {
-        p.life -= dt
-        p.vel = p.vel.scale(std.f32.exp(dt * -5.0))
-        p.pos = p.pos.add(p.vel.scale(dt))
-        if p.smoke { p.pos.y += dt * 1.1 }
+    for b in mut fx.symbols {
+        if b.life > 0.0 {
+            b.life -= dt
+            b.vel = b.vel.scale(std.f32.exp(dt * -b.drag))
+            b.vel.y -= b.fall * dt
+            b.pos = b.pos.add(b.vel.scale(dt))
+            if b.pos.y < b.size * 0.5 {
+                b.pos.y = b.size * 0.5
+                b.vel.y *= -0.35
+            }
+        }
     }
-    fx.puffs.retain { p => p.life > 0.0 }
     for s in mut fx.scorches { s.life -= dt / 5.0 }
     fx.scorches.retain { s => s.life > 0.0 }
     for r in mut fx.ripples { r.age += dt }

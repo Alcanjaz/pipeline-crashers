@@ -47,7 +47,6 @@ priv fn Scene.put(mut s: Scene, model: pipe.models.Model, m: math.Mat4, c: pipe.
 }
 
 priv fn white() -> pipe.fx.Tint { pipe.fx.Tint { r: 1.0, g: 1.0, b: 1.0 } }
-priv fn black() -> pipe.fx.Tint { pipe.fx.Tint { r: 0.0, g: 0.0, b: 0.0 } }
 priv fn at(x: f32, y: f32, z: f32) -> math.Mat4 { pipe.mesh.at(x, y, z) }
 priv fn turned(x: f32, y: f32, z: f32, rx: f32, ry: f32, rz: f32) -> math.Mat4 { pipe.mesh.turned(x, y, z, rx, ry, rz) }
 priv fn scaled(x: f32, y: f32, z: f32) -> math.Mat4 { math.Mat4.from_scale(math.Vec3.new(x, y, z)) }
@@ -317,7 +316,7 @@ priv fn Scene.put_foes(mut s: Scene, g: pipe.sim.Game) {
         // White when hit. Below zero is the amber warning of an error about to strike.
         let flash = if hit { f.flash_power } else if wind > 0.0 { -0.18 - 0.3 * wind } else { 0.0 }
         s.put(model, place, white(), flash)
-        s.on_floor(.Shade, f.x, 0.05, f.z, 1.7 * size, 1.3 * size, black(), 0.75 - std.f32.min(0.5, f.y * 0.2))
+        s.on_floor(.Shade, f.x, 0.05, f.z, 1.7 * size, 1.3 * size, white(), 0.75 - std.f32.min(0.5, f.y * 0.2))
     }
 }
 
@@ -349,7 +348,7 @@ priv fn Scene.put_hero(mut s: Scene, g: pipe.sim.Game, dt: f32) {
         .Enforce => s.put_enforce(p, root, turn, t, flash, g.reload_progress(.Enforce)),
         .Looker => s.put_looker(p, root, turn, t, flash),
     }
-    s.on_floor(.Shade, p.x, 0.055, p.z, 2.3, 1.7, black(), 0.8 - std.f32.min(0.55, p.y * 0.2))
+    s.on_floor(.Shade, p.x, 0.055, p.z, 2.3, 1.7, white(), 0.8 - std.f32.min(0.55, p.y * 0.2))
 }
 
 priv fn Scene.put_lin(mut s: Scene, p: pipe.sim.Player, root: math.Mat4, turn: f32, run: f32, t: f32, flash: f32) {
@@ -437,20 +436,35 @@ priv fn Scene.put_effects(mut s: Scene, g: pipe.sim.Game) {
         let size = if f.model is .Rod { math.Vec3.new(f.size.x * open, f.size.y * open, f.size.z) } else { f.size.scale(open) }
         s.put(f.model, m.mul(math.Mat4.from_scale(size)), dimmed(f.tint, k), 0.0)
     }
-    for p in g.fx.puffs {
-        let k = std.f32.clamp(p.life / p.span, 0.0, 1.0)
-        let size = p.size * (1.0 + (p.grow - 1.0) * (1.0 - k * k))
-        let m = turned(p.pos.x, p.pos.y, p.pos.z, -0.5, 0.0, 0.0).mul(scaled(size * 1.3, size * 1.3, 1.0))
-        if p.smoke { s.put(.Shade, m, p.tint, std.f32.min(1.0, (1.0 - k) * 6.0) * k * 0.6) } else { s.put(.Pool, m, dimmed(p.tint, k), 0.0) }
-    }
+    s.put_symbols(g)
     for b in g.fx.scorches {
         let fade = std.f32.min(1.0, b.life * 3.0)
         let flat = turned(b.x, 0.052, b.z, -QUARTER, 0.0, b.yaw)
-        s.put(.Shade, flat.mul(scaled(3.4 * b.size, 5.6 * b.size, 1.0)), black(), 0.95 * fade)
+        s.put(.Shade, flat.mul(scaled(3.4 * b.size, 5.6 * b.size, 1.0)), white(), 0.95 * fade)
         let ember = std.f32.max(0.0, (b.life - 0.7) / 0.3)
-        s.put(.Pool, turned(b.x, 0.08, b.z, -QUARTER, 0.0, b.yaw).mul(scaled(2.4 * b.size, 4.4 * b.size, 1.0)), pipe.fx.Tint.hex(0xff5a14, 1.3 * ember * ember), 0.0)
+        s.put(.Pool, turned(b.x, 0.08, b.z, -QUARTER, 0.0, b.yaw).mul(scaled(2.4 * b.size, 4.4 * b.size, 1.0)), pipe.fx.Tint.hex(0x2fd8ff, 0.3 * ember * ember), 0.0)
     }
     for d in g.fx.stains { s.on_floor(.Pool, d.x, 0.07, d.z, d.size * 1.5, d.size, dimmed(d.tint, d.life * 0.45), 0.0) }
+}
+
+/// What the shotgun fires.
+priv fn Scene.put_symbols(mut s: Scene, g: pipe.sim.Game) {
+    for b in g.fx.symbols {
+        if b.life > 0.0 {
+            let k = std.f32.min(1.0, b.life / b.span)
+            let beat = std.f32.floor(b.life * 22.0)
+            let n = s.noise[(b.seed.to_u64() * 13 + beat.to_u64() * 37) % 1600]
+            if b.code == 0 {
+                // Shown where it was at the last beat, so it stutters.
+                let p = b.pos.add(b.vel.scale(b.life - beat / 22.0))
+                s.glyph(turned(p.x, p.y, p.z, -0.45, 0.0, 0.0), b.size * (0.4 + 0.6 * k), 33 + (n * 93.0).to_u32(), dimmed(b.tint, std.f32.min(1.0, k * 2.5)))
+            } else {
+                // Words hold until they start to go, then lose letters.
+                let code = if k < 0.45 && n > 0.5 { 33 + (n * 93.0).to_u32() } else { b.code }
+                s.glyph(turned(b.pos.x, b.pos.y, b.pos.z, -0.45, 0.0, 0.0), b.size, code, dimmed(b.tint, std.f32.min(1.0, k * 4.0)))
+            }
+        }
+    }
 }
 
 priv fn dimmed(c: pipe.fx.Tint, k: f32) -> pipe.fx.Tint { pipe.fx.Tint { r: c.r * k, g: c.g * k, b: c.b * k } }
