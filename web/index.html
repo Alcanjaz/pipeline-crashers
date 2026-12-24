@@ -42,11 +42,10 @@
 <div id="banner" role="status"></div>
 <p id="order" aria-live="polite"></p>
 
-<!-- PROTOTYPE (intro) -->
+<!-- The intro -->
 <p id="say" role="status"><b></b><span></span></p>
 <div id="big" aria-hidden="true"></div>
 <button id="skip" type="button">Skip</button>
-<div id="proto"></div>
 
 <div id="pad">
   <button id="swap" type="button"><span id="swap-name">Enforce</span><small>Swap</small></button>
@@ -58,7 +57,10 @@
   <section id="title-card">
     <h1 data-text="Pipe Crashers">Pipe Crashers</h1>
     <p>Smash endless slop waves before the CI times out.<br>Land hits without getting hurt to earn upgrades.</p>
-    <button class="go" id="play" type="button" disabled>Loading</button>
+    <div class="start">
+      <button class="go" id="play" type="button" disabled>Loading</button>
+      <button id="watch" type="button" hidden>Watch intro</button>
+    </div>
     <ul>
       <li style="--c:var(--lin)"><b>Lin</b> <span>Fast slashes. Dashes through enemies.</span></li>
       <li style="--c:var(--enforce)"><b>Enforce</b> <span>Huge shots, slow reload. Jumps to launch them.</span></li>

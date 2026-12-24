@@ -118,7 +118,8 @@ Exact camera positions, hero marks and error marks are in `SHOTS` in `web/intro.
 
 ## Behaviour
 
-- Starts from the Start run button. Browsers allow no sound before a tap, so it can't play with sound by itself on load.
+- Plays on the first Start run on each device, whether it is watched or skipped. After that, Start run goes straight to wave 1 and the title screen has a "Watch intro" button.
+- It waits for that tap because browsers allow no sound before one.
 - Any tap or key skips it, or the Skip button. Skipping goes straight to wave 1 and stops the voice.
 - With "Reduce flashing and shake", every shot is a still camera, placed further back in shots 5 to 14, and words and buttons don't jump or pulse.
 - The display is hidden except for the piece a shot is about: the Swap button in 9 and 11, the clock in 13, the upgrade bar in 14.
@@ -126,8 +127,6 @@ Exact camera positions, hero marks and error marks are in `SHOTS` in `web/intro.
 
 ## Left for the final build
 
-- Play it on the first run only, and add a replay button to the title screen. Here it plays on every Start run.
-- Remove the white Replay and Calm bar.
 - Watch the framing of shots 5 to 14 in the new look. They were framed for the old room.
 - Not checked: it has not been tried on a real phone. Shots 1 to 4 were framed by calculation at 812 × 375 and 1280 × 640.
 

@@ -87,7 +87,7 @@ priv fn Scene.aim_camera(mut s: Scene, g: pipe.sim.Game, dt: f32, aspect: f32, c
     let sx = std.f32.sin(g.now * 71.0) * power
     let sy = std.f32.sin(g.now * 83.0 + 2.0) * power
     let roll = std.f32.sin(g.now * 57.0 + 1.0) * power * 0.045
-    // PROTOTYPE (intro): blend towards the directed camera.
+    // Intro: blend towards the directed camera.
     let c = g.stage
     let w = c.weight * c.weight * (3.0 - 2.0 * c.weight)
     let near = if w > 0.0 { 0.6 } else { 2.0 }

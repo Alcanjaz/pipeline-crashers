@@ -1,4 +1,4 @@
-// PROTOTYPE, throwaway: a robot general who mumbles the mission. No recordings: each line's letters
+// The robot general, who mumbles. No recordings: each line's letters
 // are turned into rough mouth shapes, so it keeps the rhythm of the words without quite saying them.
 import { RATE } from './sounds.js';
 

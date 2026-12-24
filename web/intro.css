@@ -1,4 +1,4 @@
-/* PROTOTYPE, throwaway: the intro and its switcher. See intro.js. */
+/* The intro. See intro.js. */
 #say, #big, #skip { display: none; }
 [data-intro] :is(#say, #skip) { display: block; }
 [data-intro] #big:not(:empty) { display: block; }
@@ -48,12 +48,6 @@ body:not(:has(#calm:checked)) #big.in { animation: land .18s cubic-bezier(.2, .8
   min-width: 64px; min-height: 44px; padding: 0 12px; border: 0; background: none;
   font: 600 16px/1 system-ui, sans-serif; text-align: right; text-shadow: 0 1px 3px #000, 0 0 10px #000;
 }
-
-/* The switcher. Looks foreign on purpose. */
-#proto { position: fixed; z-index: 5; top: calc(var(--top) + 78px); left: var(--side-l); display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: #fff; }
-body[data-phase=menu] #proto { top: var(--top); left: auto; right: var(--side-r); }
-#proto button { min-width: 34px; min-height: 34px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: #111; font: 600 13px/1 system-ui, sans-serif; }
-#proto button[aria-pressed=true] { background: #111; color: #fff; }
 
 /* "Last rebuild": the same gothic, with a slice knocked sideways, as the menu titles. */
 #big.title { inset: 7% 0 auto; width: fit-content; margin: 0 auto; white-space: nowrap; font: 800 min(38vh, 17vw)/.82 var(--gothic); letter-spacing: -.015em; text-shadow: 0 3px 0 #000, 0 0 24px #000, 0 0 40px #000; }

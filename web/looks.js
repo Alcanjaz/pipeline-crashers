@@ -1,4 +1,4 @@
-// PROTOTYPE: the red city, with black armour and terminal symbols.
+// The red city, with black armour and terminal symbols.
 // Colours are linear light. The city and the heroes are built in src/room.blood and src/models.blood.
 export const LOOK = {
   sky: [0.085, 0.024, 0.027], ground: [0.006, 0.0015, 0.002], key_: [0.60, 0.47, 0.46],
