@@ -194,21 +194,24 @@ priv fn bot(g: pipe.sim.Game, mut rng: pipe.rng.Rng, focus: f32) -> pipe.sim.Inp
     let best: f32 = 99.0
     let bx: f32 = 0.0
     let bz: f32 = 0.0
+    let guard: pipe.sim.Property = .Clean
     for f in g.foes {
         let d = std.f32.hypot(f.x - p.x, f.z - p.z)
         if d < best {
             best = d
             bx = f.x - p.x
             bz = f.z - p.z
+            guard = f.property
         }
     }
     if best > 50.0 { return pipe.sim.Input {} }
     let reach: f32 = match p.hero { .Lin => 2.2, .Enforce => 4.0, .Looker => 7.0 }
     let awake = rng.unit() < focus
     let walk: f32 = if best > reach * 0.7 { 1.0 } else { 0.25 }
-    let spent = p.charges[p.hero.slot()] == 0
+    let blocked = !(guard is .Clean) && guard.breaker() != p.hero
+    let spent = p.charges[p.hero.slot()] == 0 || blocked
     pipe.sim.Input {
-        x: bx / best * walk, z: bz / best * walk, action: awake && best < reach
+        x: bx / best * walk, z: bz / best * walk, action: awake && best < reach && !blocked
         rapid: awake && spent && rng.unit() < 0.2, swap: awake && spent && rng.unit() < 0.12
     }
 }
@@ -227,7 +230,7 @@ priv fn spend(mut g: pipe.sim.Game, taste: Taste) {
             .OnlyDamage | .Never => .Damage
             .Even => match g.owed + g.wave { n if n % 3 == 0 => .Hits, n if n % 3 == 1 => .Cooldown, _ => .Damage }
         }
-        if !g.pick(want) { assert g.pick(.Damage) }
+        if !g.pick(want) && !g.pick(.Damage) && !g.pick(.Cooldown) { assert g.pick(.Hits) }
     }
 }
 
@@ -236,10 +239,15 @@ priv fn play(seed: u32, focus: f32, taste: Taste) -> pipe.sim.Game {
     let g = pipe.sim.Game.new(seed)
     let rng = pipe.rng.Rng.new(seed + 99)
     g.start()
+    let maxed = false
     while !(g.phase is .TimedOut) && g.wave < LAST_WAVE {
         if g.phase is .Cleared {
             spend(mut g, taste)
             assert g.next_wave()
+            if g.is_rampage() && !maxed {
+                maxed = true
+                dbg("rampage starts at wave ${g.wave}")
+            }
         }
         let input = bot(g, mut rng, focus)
         g.tick(FRAME, input)
@@ -355,7 +363,7 @@ test "upgrades change damage and cooldowns, and a new run starts without them" {
     assert 500.0 - g.foes[0].hp > 4.4
     g.tick(FRAME, press(false, true, false))
     hold(mut g, nothing(), 0.4)
-    assert g.player.rapid[1] < 6.0 * 0.83
+    assert g.cooldown_scale() < 0.83
     g.start()
     assert g.boosts[0] + g.boosts[1] + g.boosts[2] == 0
 }

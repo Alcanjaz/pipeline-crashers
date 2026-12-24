@@ -7,6 +7,7 @@ const EVENTS = [
   [1 << 0, 'smash'], [1 << 1, 'hurt'], [1 << 2, 'slam'], [1 << 3, 'swap'], [1 << 4, 'slash'], [1 << 5, 'shot'],
   [1 << 6, 'jump'], [1 << 7, 'charge'], [1 << 8, 'beam'], [1 << 9, 'blink'], [1 << 10, 'dash'], [1 << 11, 'chip'],
   [1 << 12, 'earned'], [1 << 13, 'reloaded'], [1 << 14, 'bigSmash'], [1 << 15, 'alert'], [1 << 16, 'finisher'],
+  [1 << 17, 'block'], [1 << 18, 'break'],
 ];
 const MAX_VOICES = 18;
 const SHORTEST_GAP = 0.045;

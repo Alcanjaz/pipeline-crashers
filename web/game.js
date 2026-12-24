@@ -5,16 +5,24 @@ import { createAudio } from './audio.js';
 import { createBars } from './bars.js';
 import { createIntro, createProtoBar } from './intro.js'; // PROTOTYPE
 
-const MAX_INSTANCES = 4400;
+const MAX_INSTANCES = 5000;
 const INSTANCE_FLOATS = 16;
 const MODELS = 25;
 const CAMERA_FLOATS = 36;
 const BAR_FLOATS = 1 + 24 * 6;
 // The order of the numbers from `pc_status` in src/browser.blood.
-const HUD = ['phase', 'clock', 'errors', 'streak', 'bestStreak', 'hero', 'charges', 'maxCharges', 'reload', 'rapid', 'hits', 'events', 'particles', 'wave', 'meter', 'owed', 'cooldown', 'damage', 'moreHits', 'smashed'];
+const HUD = ['phase', 'clock', 'errors', 'streak', 'bestStreak', 'hero', 'charges', 'maxCharges', 'reload', 'rapid', 'hits', 'events', 'particles', 'wave', 'meter', 'owed', 'cooldown', 'damage', 'moreHits', 'smashed',
+  'rampage', 'cap', 'rampageDamage'];
+const MAX_NOTES = 8, NOTE_FLOATS = 5;
 const PLAYING = 1, CLEARED = 2, TIMED_OUT = 3;
 const HURT = 2, SLAM = 4;
 const LOW_CLOCK = 10;
+// By property number in src/sim.blood: its name, who breaks it, and what breaking it is called.
+const PROPERTIES = [null,
+  { name: 'Spaghetti', hero: 'Lin', color: 'var(--lin)', broken: 'Spaghetti cut' },
+  { name: 'Any', hero: 'Enforce', color: 'var(--enforce)', broken: 'Any broken' },
+  { name: 'Hallucination', hero: 'Looker', color: 'var(--looker)', broken: 'Hallucination exposed' },
+];
 const HEROES = [
   { name: 'Lin', color: 'var(--lin)', action: 'Slash', rapid: 'Dash', hits: 4 },
   { name: 'Enforce', color: 'var(--enforce)', action: 'Shoot', rapid: 'Jump', hits: 2 },
@@ -57,6 +65,7 @@ async function loadGame() {
   const instanceFloats = MAX_INSTANCES * INSTANCE_FLOATS;
   const instanceAt = alloc(instanceFloats), rangeAt = alloc(MODELS * 2);
   const cameraAt = alloc(CAMERA_FLOATS), statusAt = alloc(HUD.length), barAt = alloc(BAR_FLOATS);
+  const noteAt = alloc(MAX_NOTES * NOTE_FLOATS);
   const status = {};
   return {
     models,
@@ -73,6 +82,11 @@ async function loadGame() {
       burst: (x, y, z, force) => wasm.pc_stage_burst(app, x, y, z, force),
     },
     pick: boost => !!wasm.pc_pick(app, boost),
+    notes() {
+      const count = wasm.pc_notes(app, noteAt, MAX_NOTES * NOTE_FLOATS);
+      const v = floats(noteAt, count * NOTE_FLOATS);
+      return Array.from({ length: count }, (_, i) => v.slice(i * NOTE_FLOATS, (i + 1) * NOTE_FLOATS));
+    },
     nextWave: () => !!wasm.pc_next_wave(app),
     frame(dt, input, aspect, calm) {
       const count = wasm.pc_frame(app, dt, input.x, input.z, input.buttons, aspect, calm ? 1 : 0, instanceAt, instanceFloats, rangeAt, MODELS * 2, cameraAt, CAMERA_FLOATS);
@@ -107,10 +121,14 @@ function createHud() {
       void count.offsetWidth;
       count.classList.add('bump');
     }
+    // In a rampage the bar shows how strong it is instead of the next upgrade.
+    const power = s.rampage ? s.rampageDamage : 0;
     if (changed('meter', s.meter)) $('meter').style.setProperty('--full', s.meter);
-    if (changed('owed', s.owed)) {
-      $('streak').classList.toggle('owed', s.owed > 0);
-      $('meter-note').textContent = s.owed ? `+${s.owed} ${s.owed === 1 ? 'upgrade' : 'upgrades'}` : 'Clean hits earn upgrades';
+    if (changed('rampage', s.rampage)) body.classList.toggle('rampage', !!s.rampage);
+    if (changed('strength', s.rampage ? s.meter : 0)) body.style.setProperty('--rage', s.rampage ? s.meter : 0);
+    if (changed('note', `${s.owed} ${power.toFixed(1)} ${s.meter >= 1}`)) {
+      $('streak').classList.toggle('owed', !s.rampage && s.owed > 0);
+      $('meter-note').textContent = s.rampage ? `Slop rampage ×${power.toFixed(1)}${s.meter >= 1 ? ' max' : ''}` : s.owed ? `+${s.owed} ${s.owed === 1 ? 'upgrade' : 'upgrades'}` : 'Clean hits earn upgrades';
     }
     if (changed('hero', s.hero)) {
       const hero = HEROES[s.hero], next = HEROES[(s.hero + 1) % 3];
@@ -246,6 +264,27 @@ function announce(text) {
   banner.classList.add('show');
 }
 
+/** Words over an error: who has to break its property, or that it just broke. */
+function showNotes(notes, camera) {
+  for (const [x, y, z, property, broken] of notes) {
+    const w = camera[3] * x + camera[7] * y + camera[11] * z + camera[15];
+    if (w <= 0) continue;
+    const px = (camera[0] * x + camera[4] * y + camera[8] * z + camera[12]) / w;
+    const py = (camera[1] * x + camera[5] * y + camera[9] * z + camera[13]) / w;
+    const p = PROPERTIES[property], note = document.createElement('div');
+    note.className = broken ? 'note broken' : 'note';
+    note.style.cssText = `left:${50 + px * 50}%;top:${50 - py * 50}%;color:${p.color}`;
+    const top = document.createElement('b');
+    top.textContent = broken ? p.broken : 'Blocked';
+    note.append(top);
+    if (!broken) note.append(`${p.name}: needs ${p.hero}`);
+    note.addEventListener('animationend', () => note.remove());
+    $('notes').append(note);
+    while ($('notes').childElementCount > 10) $('notes').firstElementChild.remove();
+  }
+}
+
+let raging = false;
 function fight(wave) {
   input.release();
   moveOnAt = 0;
@@ -279,9 +318,9 @@ const percent = x => `${Math.round(x * 100)}%`;
 /** What each upgrade changes, now and after picking it. The numbers match src/sim.blood. */
 function describe(s) {
   return [
-    s.cooldown >= 8 ? 'As fast as it gets' : `All cooldowns: ${percent(0.91 ** s.cooldown)} → ${percent(0.91 ** (s.cooldown + 1))}`,
-    `Every hit: ${percent(1 + s.damage * 0.3)} → ${percent(1 + (s.damage + 1) * 0.3)}`,
-    s.moreHits >= 4 ? 'As many as you can carry' : HEROES.map(h => `${h.name} ${h.hits + s.moreHits} → ${h.hits + s.moreHits + 1}`).join('\n'),
+    s.cooldown >= s.cap ? 'As fast as it gets' : `All cooldowns: ${percent(0.91 ** s.cooldown)} → ${percent(0.91 ** (s.cooldown + 1))}`,
+    s.damage >= s.cap ? 'As hard as it gets' : `Every hit: ${percent(1 + s.damage * 0.3)} → ${percent(1 + (s.damage + 1) * 0.3)}`,
+    s.moreHits >= s.cap ? 'As many as you can carry' : HEROES.map(h => `${h.name} ${h.hits + s.moreHits} → ${h.hits + s.moreHits + 1}`).join('\n'),
   ];
 }
 function showUpgrades(s) {
@@ -298,7 +337,7 @@ function showUpgrades(s) {
   const lines = describe(s);
   cards.forEach((card, i) => {
     card.querySelector('span').textContent = lines[i];
-    card.disabled = (i === 0 && s.cooldown >= 8) || (i === 2 && s.moreHits >= 4);
+    card.disabled = [s.cooldown, s.damage, s.moreHits][i] >= s.cap;
   });
 }
 function pick(boost) {
@@ -376,7 +415,6 @@ function watchIntro() {
   $('title-card').hidden = false;
   intro.start();
 }
-
 const IDLE = { x: 0, z: 0, buttons: 0 };
 let lastSecond = 0;
 let lastMood = -1;
@@ -401,8 +439,17 @@ function tick(now) {
   renderer.setSign(...signFor(s, frame.camera[19]));
   renderer.render(frame.instances, frame.ranges, frame.camera, calm.checked, bars);
   audio.react(s.events, s.streak);
+  const notes = game.notes();
   if (playing) {
     updateHud(s);
+    showNotes(notes, frame.camera);
+    if (s.phase === PLAYING && !!s.rampage !== raging) {
+      raging = !!s.rampage;
+      if (raging) {
+        announce('Slop rampage');
+        audio.play('earned');
+      }
+    }
     const second = Math.ceil(s.clock);
     if (s.phase === PLAYING && second <= LOW_CLOCK && second !== lastSecond) audio.play('tick', 1, second <= 3 ? 1.5 : 1);
     lastSecond = second;
