@@ -46,7 +46,49 @@ pub fn wave_toughness(wave: u32) -> f32 { std.f32.pow(1.1, wave.to_f32() - 1.0) 
 @derive(Copy, Eq) pub enum Boost { Cooldown, Damage, Hits }
 
 pub fn Boost.slot(b: Boost) -> u64 { match b { .Cooldown => 0, .Damage => 1, .Hits => 2 } }
-pub fn Boost.max_level(b: Boost) -> u32 { match b { .Cooldown => 8, .Damage => 99, .Hits => 4 } }
+
+/// A guard on an error that only one hero can break. Until then the error takes no damage.
+@derive(Copy, Eq) pub enum Property { Clean, Spaghetti, Any, Hallucination }
+
+pub fn Property.id(p: Property) -> u32 { match p { .Clean => 0, .Spaghetti => 1, .Any => 2, .Hallucination => 3 } }
+/// The text its shield is made of.
+pub fn Property.text(p: Property) -> str { match p { .Any => "any", .Hallucination => "trust me", _ => "goto" } }
+/// The light of the hero who breaks it.
+pub fn Property.color(p: Property) -> u32 { match p { .Any => 0x2fd8ff, .Hallucination => 0xff4fc8, _ => 0xff8a1a } }
+pub fn Property.breaker(p: Property) -> Hero { match p { .Any => .Enforce, .Hallucination => .Looker, _ => .Lin } }
+
+/// Top level of each upgrade. SLOP RAMPAGE starts when all three are there.
+pub const LEVEL_CAP: u32 = 4
+/// Extra damage per hit of combo in a rampage, and the most it adds. 1 doubles the damage.
+pub const RAMPAGE_DAMAGE_GAIN: f32 = 0.02
+pub const RAMPAGE_DAMAGE_LIMIT: f32 = 2.0
+/// Extra cooldown and reload speed per hit of combo, and the most it adds. 1 halves the waits.
+pub const RAMPAGE_SPEED_GAIN: f32 = 0.01
+pub const RAMPAGE_SPEED_LIMIT: f32 = 1.0
+
+/// The share of errors with a property grows from the first of these waves to the last, where every error has one.
+pub const FIRST_PROPERTY_WAVE: u32 = 4
+pub const MIDDLE_PROPERTY_WAVE: u32 = 10
+pub const FULL_PROPERTY_WAVE: u32 = 20
+priv const FIRST_SHARE: f32 = 0.33
+priv const MIDDLE_SHARE: f32 = 0.6
+/// Before this wave, each kind has the property of the hero who is best against it. From here on it can be any.
+pub const RANDOM_PROPERTY_WAVE: u32 = 14
+
+pub fn property_share(wave: u32) -> f32 {
+    if wave < FIRST_PROPERTY_WAVE { return 0.0 }
+    if wave <= MIDDLE_PROPERTY_WAVE {
+        let u = (wave - FIRST_PROPERTY_WAVE).to_f32() / (MIDDLE_PROPERTY_WAVE - FIRST_PROPERTY_WAVE).to_f32()
+        return std.f32.lerp(FIRST_SHARE, MIDDLE_SHARE, u)
+    }
+    if wave >= FULL_PROPERTY_WAVE { return 1.0 }
+    let u = (wave - MIDDLE_PROPERTY_WAVE).to_f32() / (FULL_PROPERTY_WAVE - MIDDLE_PROPERTY_WAVE).to_f32()
+    std.f32.lerp(MIDDLE_SHARE, 1.0, u)
+}
+
+/// Words that pop up over an error: its property was hit by the wrong hero, or broken.
+@derive(Copy)
+pub struct Note { x: f32, y: f32, z: f32, property: Property, broken: bool }
 
 /// Hits in a row without being hurt that earn the next upgrade.
 pub fn hits_to_earn(earned: u32) -> u32 { 15 + earned * 5 }
@@ -65,6 +107,9 @@ pub struct Foe {
     windup: f32 = 0.0, rest: f32 = 1.0
     /// Who it is on the health bars, its full health, and how white it flashes.
     id: u32 = 0, full: f32 = 0.0, flash_power: f32 = 1.0
+    property: Property = .Clean
+    /// Seconds left of the bump after a blocked hit.
+    blocked: f32 = 0.0
 }
 
 pub const WINDUP: f32 = 0.55
@@ -123,6 +168,7 @@ pub struct Game {
     meter: u32 = 0, earned: u32 = 0, owed: u32 = 0
     /// Upgrade levels, by [[Boost.slot]].
     boosts: [u32; 3] = [0, 0, 0]
+    notes: Vec<Note>
     spawn_wait: f32 = 0.0
     /// 0 is a clean room, 1 is fully overrun. Follows the errors left and the clock.
     corruption: f32 = 0.6
@@ -155,10 +201,14 @@ pub const EVENT_BIG_SMASH: u32 = 16384
 pub const EVENT_ALERT: u32 = 32768
 /// Lin's last and hardest slash.
 pub const EVENT_FINISHER: u32 = 65536
+/// A property stopped a hit.
+pub const EVENT_BLOCK: u32 = 131072
+/// The right hero broke a property.
+pub const EVENT_BREAK: u32 = 262144
 
 pub fn Game.new(seed: u32) -> Game {
     Game {
-        player: Player {}, foes: [], fx: pipe.fx.Fx.new(seed ^ 0x5bd1_e995)
+        player: Player {}, foes: [], notes: [], fx: pipe.fx.Fx.new(seed ^ 0x5bd1_e995)
         rng: pipe.rng.Rng.new(seed), held: Input {}, stage: Stage {}
     }
 }
@@ -202,6 +252,7 @@ pub fn Game.start(mut g: Game) {
     g.owed = 0
     g.begin_wave()
     g.foes.clear()
+    g.notes.clear()
     g.fx.clear()
     g.spawned = 0
     g.smashed = 0
@@ -232,6 +283,11 @@ priv fn Game.begin_wave(mut g: Game) {
     }
 }
 
+/// Every upgrade is at its top level, so the combo now drives damage and waits.
+pub fn Game.is_rampage(g: Game) -> bool {
+    g.boosts[0] >= LEVEL_CAP && g.boosts[1] >= LEVEL_CAP && g.boosts[2] >= LEVEL_CAP
+}
+
 /// Goes on after a cleared wave. Waits until every earned upgrade is picked.
 pub fn Game.next_wave(mut g: Game) -> bool {
     if !(g.phase is .Cleared) || g.owed > 0 { return false }
@@ -242,30 +298,42 @@ pub fn Game.next_wave(mut g: Game) -> bool {
 
 /// Spends one earned upgrade. Only between waves.
 pub fn Game.pick(mut g: Game, b: Boost) -> bool {
-    if !(g.phase is .Cleared) || g.owed == 0 || g.boosts[b.slot()] >= b.max_level() { return false }
+    if !(g.phase is .Cleared) || g.owed == 0 || g.boosts[b.slot()] >= LEVEL_CAP { return false }
     g.owed -= 1
     g.boosts[b.slot()] += 1
     true
 }
 
 /// How much of its normal length every cooldown lasts.
-pub fn Game.cooldown_scale(g: Game) -> f32 { std.f32.pow(0.91, g.boosts[0].to_f32()) }
-pub fn Game.damage_scale(g: Game) -> f32 { 1.0 + 0.3 * g.boosts[1].to_f32() }
+pub fn Game.cooldown_scale(g: Game) -> f32 { std.f32.pow(0.91, g.boosts[0].to_f32()) / g.rampage_speed() }
+pub fn Game.damage_scale(g: Game) -> f32 { (1.0 + 0.3 * g.boosts[1].to_f32()) * g.rampage_damage() }
+/// What the combo multiplies damage by. 1 outside a rampage and right after being hurt.
+pub fn Game.rampage_damage(g: Game) -> f32 {
+    if !g.is_rampage() { return 1.0 }
+    1.0 + std.f32.min(RAMPAGE_DAMAGE_LIMIT, RAMPAGE_DAMAGE_GAIN * g.streak.to_f32())
+}
+/// What the combo divides every cooldown and reload by.
+pub fn Game.rampage_speed(g: Game) -> f32 {
+    if !g.is_rampage() { return 1.0 }
+    1.0 + std.f32.min(RAMPAGE_SPEED_LIMIT, RAMPAGE_SPEED_GAIN * g.streak.to_f32())
+}
 pub fn Game.max_charges(g: Game, h: Hero) -> u32 { h.max_charges() + g.boosts[2] }
 /// How close a hero's attacks are to coming back, from 0 to 1.
 pub fn Game.reload_progress(g: Game, h: Hero) -> f32 {
     if g.player.charges[h.slot()] > 0 { return 1.0 }
-    1.0 - g.player.reload[h.slot()] / (h.reload() * g.cooldown_scale())
+    1.0 - g.player.reload[h.slot()] / h.reload()
 }
 /// How close a hero's rapid move is to coming back, from 0 to 1.
 pub fn Game.rapid_progress(g: Game, h: Hero) -> f32 {
-    std.f32.clamp(1.0 - g.player.rapid[h.slot()] / (h.rapid_reload() * g.cooldown_scale()), 0.0, 1.0)
+    std.f32.clamp(1.0 - g.player.rapid[h.slot()] / h.rapid_reload(), 0.0, 1.0)
 }
 
 /// Counts a landed hit towards the streak and the next upgrade.
 priv fn Game.count_hit(mut g: Game) {
     g.streak += 1
     g.best_streak = std.num.max(g.best_streak, g.streak)
+    // Nothing left to earn.
+    if g.earned >= LEVEL_CAP * 3 { return }
     g.meter += 1
     if g.meter >= hits_to_earn(g.earned) {
         g.meter = 0
@@ -359,8 +427,15 @@ priv fn Game.spawn(mut g: Game, dt: f32) {
     g.spawned += 1
     g.next_id += 1
     let full = kind.health() * wave_toughness(g.wave)
+    let property: Property = .Clean
+    let share = property_share(g.wave)
+    if share > 0.0 {
+        let any: Property = match g.rng.unit() { u if u < 0.333 => .Spaghetti, u if u < 0.667 => .Any, _ => .Hallucination }
+        let best: Property = match kind { .Mite | .Bug => .Spaghetti, .Block => .Any, .Smell => .Hallucination }
+        if g.rng.unit() < share { property = if g.wave < RANDOM_PROPERTY_WAVE { best } else { any } }
+    }
     g.foes.push(Foe {
-        kind, hp: full, full, id: g.next_id
+        kind, property, hp: full, full, id: g.next_id
         x: pipe.room.BREACH_X + g.rng.range(-0.7, 0.7), y: g.rng.range(0.2, 1.2), z: -3.4
         vx: g.rng.range(-6.0, 5.0), vy: g.rng.range(2.0, 5.0), vz: g.rng.range(4.0, 8.0)
         rest: g.rng.range(0.6, 1.6)
@@ -382,6 +457,7 @@ priv fn Game.step_foes(mut g: Game, dt: f32) {
         let f: Foe = g.foes[i]
         f.age += dt
         f.flash -= dt
+        f.blocked -= dt
         f.rest -= dt
         let dx = g.player.x - f.x
         let dz = g.player.z - f.z
@@ -456,6 +532,38 @@ priv fn Game.hurt_player(mut g: Game, ux: f32, uz: f32) {
 priv fn Game.strike(mut g: Game, i: u64, power: f32, ux: f32, uz: f32, force: f32, lift: f32) {
     let f: Foe = g.foes[i]
     if f.hp <= 0.0 || f.age < 0.15 { return }
+    let guard = f.property
+    if !(guard is .Clean) {
+        let at = math.Vec3.new(f.x, f.y + 0.8 * f.kind.size(), f.z)
+        let tint = pipe.fx.Tint.hex(guard.color(), 1.6)
+        if guard.breaker() == g.player.hero {
+            f.property = .Clean
+            f.flash = 0.1
+            f.flash_power = 1.0
+            f.windup = 0.0
+            f.rest = std.f32.max(f.rest, 0.5)
+            f.vx += ux * force * 0.5
+            f.vz += uz * force * 0.5
+            f.vy = std.f32.max(f.vy, lift * 0.6)
+            g.foes[i] = f
+            g.events |= EVENT_BREAK
+            g.count_hit()
+            g.note(at, guard, true)
+            g.fx.impact(at, 0.45, tint)
+            g.scatter(at, guard, ux, uz, tint)
+        } else {
+            // Pushed back a little, but it keeps winding up its strike.
+            f.vx += ux * force * 0.25
+            f.vz += uz * force * 0.25
+            if f.blocked <= 0.0 {
+                f.blocked = 0.3
+                g.events |= EVENT_BLOCK
+                g.note(at, guard, false)
+            }
+            g.foes[i] = f
+        }
+        return
+    }
     let factor = damage_factor(g.player.hero, f.kind)
     let amount = power * factor * g.damage_scale()
     let weak = factor < 0.5
@@ -479,6 +587,26 @@ priv fn Game.strike(mut g: Game, i: u64, power: f32, ux: f32, uz: f32, force: f3
     } else {
         g.events |= EVENT_CHIP
         g.fx.chip(at, math.Vec2.new(ux, uz), pipe.fx.Tint.hex(g.player.hero.color(), 1.7), if weak { 0.45 } else if factor > 1.4 { 1.5 } else { 1.0 }) }
+}
+
+priv fn Game.note(mut g: Game, at: math.Vec3, property: Property, broken: bool) {
+    if g.notes.len() < 8 { g.notes.push(Note { x: at.x, y: at.y + 0.8, z: at.z, property, broken }) }
+}
+
+/// The shield falls apart into the letters it was made of.
+priv fn Game.scatter(mut g: Game, at: math.Vec3, property: Property, ux: f32, uz: f32, tint: pipe.fx.Tint) {
+    let text = property.text()
+    for i in 0..26u32 {
+        let (s, c) = std.f32.sin_cos(i.to_f32() / 26.0 * std.f32.TAU)
+        let v = g.rng.range(3.0, 8.0)
+        let life = g.rng.range(0.35, 0.8)
+        g.fx.symbol(pipe.fx.Symbol {
+            pos: math.Vec3.new(at.x + c * 0.8, at.y + s * 0.8, at.z + 0.3)
+            vel: math.Vec3.new(c * v + ux * 4.0, s * v + 2.0, uz * 4.0 + g.rng.range(-2.0, 2.0))
+            size: g.rng.range(0.26, 0.42), life, span: life, drag: 2.5, fall: 9.0, seed: i, tint
+            code: if i % 3 == 0 { 0 } else { text.byte(i.to_u64() % text.len()).to_u32() }
+        })
+    }
 }
 
 priv fn Game.clear_smashed(mut g: Game) { g.foes.retain { f => f.hp > 0.0 } }
@@ -564,24 +692,26 @@ priv fn Game.spend_charge(mut g: Game) {
     let s = g.player.hero.slot()
     g.player.charges[s] -= 1
     g.player.idle[s] = 0.0
-    if g.player.charges[s] == 0 { g.player.reload[s] = g.player.hero.reload() * g.cooldown_scale() }
+    if g.player.charges[s] == 0 { g.player.reload[s] = g.player.hero.reload() }
 }
 
 priv fn Game.cool_down(mut g: Game, dt: f32) {
+    // Waits are kept in normal seconds and run down faster, so a growing combo helps the ones already going.
+    let fast = dt / g.cooldown_scale()
     let heroes: [Hero; 3] = [.Lin, .Enforce, .Looker]
     for h in heroes {
         let s = h.slot()
-        g.player.rapid[s] = std.f32.max(0.0, g.player.rapid[s] - dt)
+        g.player.rapid[s] = std.f32.max(0.0, g.player.rapid[s] - fast)
         if g.player.charges[s] == 0 {
-            g.player.reload[s] -= dt
+            g.player.reload[s] -= fast
             if g.player.reload[s] <= 0.0 {
                 g.player.reload[s] = 0.0
                 g.player.charges[s] = g.max_charges(h)
                 if h == g.player.hero { g.events |= EVENT_RELOADED }
             }
         } else if g.player.charges[s] < g.max_charges(h) {
-            g.player.idle[s] += dt
-            if g.player.idle[s] > h.reload() * g.cooldown_scale() { g.player.charges[s] = g.max_charges(h) }
+            g.player.idle[s] += fast
+            if g.player.idle[s] > h.reload() { g.player.charges[s] = g.max_charges(h) }
         }
     }
     g.player.swap_wait -= dt
@@ -666,7 +796,7 @@ priv fn Game.start_action(mut g: Game) {
 priv fn Game.start_rapid(mut g: Game, steering: bool) {
     g.rapid_wish = 0.0
     let hero = g.player.hero
-    g.player.rapid[hero.slot()] = hero.rapid_reload() * g.cooldown_scale()
+    g.player.rapid[hero.slot()] = hero.rapid_reload()
     if hero is .Lin {
         g.set_landing(5.4)
         g.events |= EVENT_DASH

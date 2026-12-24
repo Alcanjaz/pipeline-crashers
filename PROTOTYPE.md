@@ -215,3 +215,81 @@ Rebased on `main` at 099831b on 2026-12-24.
 - At 5× shake the camera can jump by about a quarter of the screen height. The top end is only reached at 200 hits without being hurt.
 - The glitchy shotgun sound was made after the owner asked for it, and was checked by measurement only. The owner has not judged it yet.
 - Frame rate on a phone was not measured.
+
+# Prototype: rampage and properties
+
+## Question
+
+Do SLOP RAMPAGE and the enemy properties make the later waves more fun, and what are the right numbers?
+
+## Answer
+
+Settled by the owner on 2026-12-24, after playing it. Both rules stay.
+
+- Each upgrade stops at 4 levels, 12 picks in all. When all three are full, SLOP RAMPAGE starts and lasts for the rest of the run.
+- In a rampage the combo drives damage, cooldowns and reloads. Getting hurt drops the player back to the maxed upgrades.
+- From wave 4, some errors have a property that only one hero can break: **Spaghetti** (Lin), **Any** (Enforce), **Hallucination** (Looker).
+- The property matches the hero who is best against that error. From wave 14 it is random, so one hero may have to break it and another finish the error.
+- Shields are made of terminal text, to fit the new look.
+
+How the owner got there:
+
+1. The first version gave random properties to 33% of errors at wave 4, rising to all of them at wave 10.
+2. The owner kept the cap at 4, chose 60% at wave 10 with the share growing from there, and asked for properties that match the error until wave 20.
+3. Wave 21 looked out of reach for most players, so random properties moved to wave 14.
+4. After the new look was merged, the owner asked for shields in the same style. They were plain 3D shapes before: a tangle, a cage and a diamond.
+
+## Values
+
+| Value | Chosen | First version |
+|---|---|---|
+| Level cap of each upgrade | 4 | 4 (before the prototype: 8, 99 and 4) |
+| Rampage damage per combo hit | +2% | +2% |
+| Rampage damage limit | ×3, at 100 hits | ×3 |
+| Rampage cooldown and reload speed per combo hit | +1% | +1% |
+| Rampage speed limit | ×2, at 100 hits | ×2 |
+| Errors with a property at wave 4 | 33% | 33% |
+| At wave 10 | 60% | 100% |
+| At wave 20 | 100% | 100% |
+| Random properties from | wave 14 | wave 4 |
+
+The share grows in a straight line between those waves. The upgrades themselves are unchanged: each cooldown level multiplies waits by 0.91, each damage level adds 30%. Maxed out that is ×2.2 damage and ×0.69 waits, so the strongest rampage is ×6.6 damage and ×0.34 waits.
+
+## How it works
+
+The constants are at the top of `src/sim.blood`.
+
+- Matching: mites and bugs get Spaghetti, blocks get Any, code smells get Hallucination.
+- One hit from the right hero breaks the shield. That hit does no damage, counts for the combo and stops a strike in progress.
+- Any other hit is blocked: no damage, no change to the combo, a quarter of the push, and the error keeps winding up its strike.
+- Waits are kept in normal seconds and run down faster, so a growing combo also helps the cooldowns already going.
+- Once all 12 upgrades are earned, the meter stops earning and shows how close the rampage is to its limit.
+- The rampage is announced with the "Slop rampage" banner. Then the edges of the screen glow in the hero's colour (30% to 100% with the combo), the combo number grows up to 1.5×, and the display shows the damage, such as "Slop rampage ×2.4".
+
+### Shields (`put_property` in `src/scene.blood`)
+
+| Property | Shape | Colour |
+|---|---|---|
+| Spaghetti | Two crossed loops of `goto~`, running opposite ways, 15 letters each | `ff8a1a` |
+| Any | A still box, `+- any -+` along the top | `2fd8ff` |
+| Hallucination | A tall diamond of `trust me` with `?` at the corners. Three letters in ten are wrong at any time, and a copy at 22% brightness jumps beside it | `ff4fc8` |
+
+- Brightness 1.5, up to 3.5 for 0.3 s when it blocks a hit.
+- Broken: 26 symbols of the same text fly off, with "Spaghetti cut", "Any broken" or "Hallucination exposed".
+- Blocked: "Blocked" and, for example, "Any: needs Enforce", at most once per error every 0.3 s.
+- The instance limit went from 4400 to 5000.
+
+## What a test bot showed
+
+A clumsy bot, so only a hint. Measured before the look and hit feel were merged.
+
+- With no properties, a bot that is never hurt starts the rampage at wave 8. One that is hurt often gets there at waves 11 to 16, and only with extra time on the clock.
+- Starting maxed with no combo, and with the 60% share, it cleared 5 of 12 runs at wave 8, 1 of 12 at wave 10 and none from wave 12.
+
+## Watch out for in the final build
+
+- Many players may never reach a rampage or the random properties. The owner chose this knowing the numbers above.
+- The camera shake also grows with the combo, 3× at 100 hits, so it peaks together with the rampage.
+- Nothing announces that properties become random at wave 14.
+- The frame rate on a phone with many shields was not measured.
+- No tests cover the new rules yet. The bot in `src/sim_tests.blood` learned to swap for a property, and one cooldown check changed with the new way of counting waits.
