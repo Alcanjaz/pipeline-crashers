@@ -199,6 +199,28 @@ Shake is 1.4× at 20 hits, 1.8× at 40, 3× at 100 and 5× at 200. "Reduce flash
 - Also per shot: 5 small pale cones at the muzzle for 0.07 s, 18 bits of wreckage, and 1 burnt patch with a faint blue glow that lasts 5 s (4 at most).
 - Sound: 0.95 s (before 0.62 s). One clean, heavy hit, then its first moment repeats like a stuck recording, 22 times a second, the same beat the symbols jump at. Square-wave chirps run between, and the sound gets rougher as it fades. The two-part pump stays.
 
+### The other moves (`src/symbols.blood`, `put_search`, `put_stream` and `put_enforce` in `src/scene.blood`)
+
+Settled by the owner on 2026-12-24: every hero's moves throw terminal symbols like the shotgun. Damage, reach, timing, knockback and shake are unchanged.
+
+| Move | Whole words | Loose symbols | Besides |
+|---|---|---|---|
+| Slash | `unused`, `no-any`, `semi`, `E501`, one per slash, size 0.5 | 38 in a crescent that follows the blade | A faint edge for 0.06 s |
+| Last slash | `--fix`, size 1 | 84 | The same edge |
+| Dash | `lint --fix: 0 problems left`, size 0.52, typed at Lin's speed | 70 | A thin line for 0.22 s |
+| Charge | `$ grep -r TODO ./errors`, typed along the line of fire | 34 pulled into the staff | |
+| Blast | `found match 404 readme line 42 cache hit`, in three rows | 110 around the rows, 44 at the staff, 20 on each of 4 beats | A thin core 9.25 long, 12 bits of wreckage, a burnt line |
+| Blink | `404` where Looker was, `found` where Looker is | 46 rising, 46 raining down | |
+| Jump, takeoff | `assert`, size 0.55 | 40 along the floor, 36 under the boosters | |
+| Jump, landing | `throw`, size 1, and `never`, `TS2322`, `strict`, `!any`, `reject`, `exit 1` | 120 in a ring | One faint ring, a round burn |
+
+- Colours are the shotgun's, with the hero's own in place of blue: Lin `ff8a1a`, Enforce `2fd8ff`, Looker `ff4fc8`.
+- Lines of text are laid out so they read left to right, or top to bottom, whichever way the hero faces.
+- Most symbols start 0.5 closer to the camera, so the errors they hit don't hide them. They keep appearing during the freeze on impact.
+- In the intro they are 0.7× the size. Its title shot and breach also play the new landing sound.
+- Sounds share the shotgun's `stick` in `web/sounds.js`: a clean hit whose first moment repeats 22 times a second, with chirps between. The shotgun's own sound is unchanged.
+- The busiest frame, with every symbol in use and Looker mid-blast, is 3628 of 4400 instances.
+
 ## Together with the look and the intro
 
 Rebased on `main` at 099831b on 2026-12-24.
@@ -214,4 +236,4 @@ Rebased on `main` at 099831b on 2026-12-24.
 
 - At 5× shake the camera can jump by about a quarter of the screen height. The top end is only reached at 200 hits without being hurt.
 - The glitchy shotgun sound was made after the owner asked for it, and was checked by measurement only. The owner has not judged it yet.
-- Frame rate on a phone was not measured.
+- Frame rate on a phone was not measured, and the symbols add to it.

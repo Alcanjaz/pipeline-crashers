@@ -67,6 +67,7 @@ There are no model or sound files. Blood builds the models from simple shapes, a
 |---|---|
 | `src/sim.blood` | The rules: heroes, errors, waves, upgrades and the clock |
 | `src/fx.blood` | Chunks, sparks, camera shake and the short freeze on impact |
+| `src/symbols.blood` | The terminal symbols the heroes' moves throw |
 | `src/models.blood`, `src/mesh.blood` | The models and the shapes they are built from |
 | `src/room.blood` | The room |
 | `src/scene.blood` | Turns the game into one frame to draw |

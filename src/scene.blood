@@ -258,7 +258,7 @@ priv fn burn_at(b: pipe.fx.Scorch, x: f32, z: f32) -> f32 {
     let (ux, uz) = std.f32.sin_cos(b.yaw)
     let dx = x - b.x
     let dz = z - b.z
-    let along = (dx * ux + dz * uz) / (2.3 * b.size)
+    let along = (dx * ux + dz * uz) / (2.3 * b.size * b.long)
     let across = (dx * uz - dz * ux) / (1.3 * b.size)
     std.f32.clamp(2.0 - 2.0 * std.f32.hypot(along, across), 0.0, 1.0) * std.f32.min(1.0, b.life * 3.0)
 }
@@ -345,8 +345,8 @@ priv fn Scene.put_hero(mut s: Scene, g: pipe.sim.Game, dt: f32) {
     let flash = if p.safe > 0.0 && std.f32.fract(p.safe * 5.0) > 0.5 { 0.5 } else { 0.0 }
     match p.hero {
         .Lin => s.put_lin(p, root, turn, run, t, flash),
-        .Enforce => s.put_enforce(p, root, turn, t, flash, g.reload_progress(.Enforce)),
-        .Looker => s.put_looker(p, root, turn, t, flash),
+        .Enforce => s.put_enforce(g, root, turn, t, flash, g.reload_progress(.Enforce)),
+        .Looker => s.put_looker(g, root, turn, flash),
     }
     s.on_floor(.Shade, p.x, 0.055, p.z, 2.3, 1.7, white(), 0.8 - std.f32.min(0.55, p.y * 0.2))
 }
@@ -373,7 +373,8 @@ priv fn Scene.put_lin(mut s: Scene, p: pipe.sim.Player, root: math.Mat4, turn: f
     s.put(.LinArm, arm, white(), flash)
 }
 
-priv fn Scene.put_enforce(mut s: Scene, p: pipe.sim.Player, feet: math.Mat4, turn: f32, t: f32, flash: f32, reloaded: f32) {
+priv fn Scene.put_enforce(mut s: Scene, g: pipe.sim.Game, feet: math.Mat4, turn: f32, t: f32, flash: f32, reloaded: f32) {
+    let p = g.player
     let root = feet.mul(math.Mat4.from_rotation_x(-0.2 * p.recoil))
     s.put(.EnforceBody, root, white(), flash)
     s.put(.EnforceHead, root.mul(turned(0.0, 2.08 + std.f32.sin(t * 2.0) * 0.025, 0.05, -0.28, 0.0, 0.0)), white(), flash)
@@ -384,30 +385,109 @@ priv fn Scene.put_enforce(mut s: Scene, p: pipe.sim.Player, feet: math.Mat4, tur
         .mul(math.Mat4.from_rotation_x(0.08 - 0.6 * p.recoil + 0.7 * loading))
     s.put(.EnforceGun, gun, white(), flash)
     if p.act is .Jump && p.t < 0.42 {
-        let flame = pipe.fx.Tint.hex(0x3fe0ff, 2.0)
-        let long = 0.9 + 0.35 * std.f32.sin(t * 60.0)
-        s.put(.Cone, root.mul(turned(-0.32, -0.2, -0.72, -QUARTER, 0.0, 0.0)).mul(scaled(0.4, 0.4, long)), flame, 0.0)
-        s.put(.Cone, root.mul(turned(0.32, -0.2, -0.72, -QUARTER, 0.0, 0.0)).mul(scaled(0.4, 0.4, long)), flame, 0.0)
+        // The boosters burn symbols.
+        let k = g.close_up()
+        let beat = std.f32.floor(p.t * BEATS)
+        for jet in 0..2u64 {
+            let from = root.mul(at(if jet == 0 { -0.32 } else { 0.32 }, 0.1, -0.72)).w_axis
+            for i in 0..18u64 {
+                let n = i + jet * 18
+                let q = std.f32.fract(s.noise[n + 1300] + beat * 0.381_966)
+                let y = from.y - q * 1.9
+                let c = if i % 9 < 5 { pipe.fx.Tint.hex(pipe.symbols.ENFORCE, 1.25) } else if i % 9 < 7 { pipe.fx.Tint.hex(0xffc9ae, 1.0) } else { pipe.fx.Tint.hex(0xff1626, 1.4) }
+                if y > 0.1 { s.glyph(turned(from.x + (s.noise[n + 1340] - 0.5) * (0.3 + q * 0.8), y, from.z + 0.2, -0.45, 0.0, 0.0), (0.42 - 0.2 * q) * k, s.junk(g, n + 1380, BEATS), c) }
+            }
+        }
     }
 }
 
-priv fn Scene.put_looker(mut s: Scene, p: pipe.sim.Player, root: math.Mat4, turn: f32, t: f32, flash: f32) {
+priv fn Scene.put_looker(mut s: Scene, g: pipe.sim.Game, root: math.Mat4, turn: f32, flash: f32) {
+    let p = g.player
+    let t = g.now
     s.put(.LookerBody, root, white(), flash)
     s.put(.LookerHead, root.mul(turned(0.0, 1.72, 0.0, -0.3, std.f32.sin(t * 1.1) * 0.12, 0.0)), white(), flash)
     let charge: f32 = if p.act is .Charge { std.f32.min(1.0, p.t / 0.38) } else if p.act is .Beam { 1.0 } else { 0.0 }
     let staff = root.mul(at(0.64, 0.95, 0.48)).mul(math.Mat4.from_rotation_y(turn)).mul(math.Mat4.from_rotation_x(0.75 * std.f32.min(1.0, charge * 1.4)))
     s.put(.LookerStaff, staff, white(), flash)
     let gem = 1.0 + std.f32.sin(t * 3.0) * 0.1 + charge * 1.2
-    s.put(.LookerGem, staff.mul(turned(0.0, 1.42, 0.0, 0.0, t * 3.0, 0.0)).mul(scaled(gem, gem, gem)), white(), 0.0)
+    let top = staff.mul(turned(0.0, 1.42, 0.0, 0.0, t * 3.0, 0.0))
+    s.put(.LookerGem, top.mul(scaled(gem, gem, gem)), white(), 0.0)
+    if p.act is .Charge { s.put_search(g, math.Vec3.new(top.w_axis.x, top.w_axis.y, top.w_axis.z), charge) }
+    if p.act is .Beam { s.put_stream(g) }
+}
+
+priv const SEARCH: str = "$ grep -r TODO ./errors"
+priv const RESULTS: str = "found  match  404  readme  line 42  cache hit  "
+/// The beat the symbols jump at. The sounds in `web/sounds.js` use the same one.
+priv const BEATS: f32 = 22.0
+
+/// Looker charging: the search is typed along the line of fire, and symbols are pulled into the staff.
+priv fn Scene.put_search(mut s: Scene, g: pipe.sim.Game, gem: math.Vec3, charge: f32) {
+    let p = g.player
+    let k = g.close_up()
     let (ux, uz) = std.f32.sin_cos(p.aim)
-    let from = turned(p.x + ux * 1.75, 1.8, p.z + uz * 1.75, 0.0, p.aim, 0.0)
-    if p.act is .Charge { s.put(.Rod, from.mul(scaled(0.03, 0.03, 9.5)), pipe.fx.Tint.hex(0xff62c8, 0.5 + charge * 0.6), 0.0) }
-    if p.act is .Beam {
-        let fade = std.f32.clamp((pipe.sim.BEAM_SECONDS - p.t) * 6.0, 0.0, 1.0)
-        let r = (1.0 + 0.25 * std.f32.sin(t * 50.0)) * fade
-        let long = std.f32.min(1.0, p.t * 9.0) * 11.0 + 0.01
-        s.put(.Rod, from.mul(scaled(0.48 * r + 0.01, 0.48 * r + 0.01, long)), pipe.fx.Tint.hex(0xff3fb8, 0.4 * fade), 0.0)
-        s.put(.Rod, from.mul(scaled(0.18 * r + 0.01, 0.18 * r + 0.01, long)), pipe.fx.Tint.hex(0xffe6f7, 1.8 * fade), 0.0)
+    let pink = pipe.fx.Tint.hex(pipe.symbols.LOOKER, 0.6 + 0.7 * charge)
+    let gap = 9.0 / SEARCH.len().to_f32()
+    let typed = (charge * 1.25 * SEARCH.len().to_f32()).to_u64()
+    let back = pipe.symbols.reads_back(p.aim)
+    for i in 0..std.num.min(typed, SEARCH.len()) {
+        let d = 2.0 + i.to_f32() * gap
+        let code = SEARCH.byte(if back { SEARCH.len() - 1 - i } else { i }).to_u32()
+        s.glyph(turned(p.x + ux * d, 1.95, p.z + uz * d + pipe.symbols.IN_FRONT, -0.45, 0.0, 0.0), 0.5 * k, code, pink)
+    }
+    let beat = std.f32.floor(p.t * BEATS) / BEATS
+    for i in 0..34u64 {
+        let q = std.f32.fract(s.noise[i + 400] + beat * 2.6)
+        let (sa, ca) = std.f32.sin_cos(s.noise[i + 440] * std.f32.TAU + q * 1.5)
+        let r = (1.0 - q) * (1.1 + s.noise[i + 480]) * k
+        if q < charge * 1.6 {
+            let c = if i % 9 < 5 { pink } else if i % 9 < 7 { pipe.fx.Tint.hex(0xffc9ae, 1.0) } else { pipe.fx.Tint.hex(0xff1626, 1.4) }
+            s.glyph(turned(gem.x + ca * r, gem.y + sa * r, gem.z + 0.2, -0.45, 0.0, 0.0), (0.14 + 0.2 * (1.0 - q)) * k, s.junk(g, i + 900, BEATS), c)
+        }
+    }
+}
+
+/// Looker's blast: search results streaming out along a thin core, in a sleeve of loose symbols.
+priv fn Scene.put_stream(mut s: Scene, g: pipe.sim.Game) {
+    let p = g.player
+    let k = g.close_up()
+    let (ux, uz) = std.f32.sin_cos(p.aim)
+    let fade = std.f32.clamp((pipe.sim.BEAM_SECONDS - p.t) * 7.0, 0.0, 1.0)
+    let reach = pipe.sim.BEAM_REACH - 1.75
+    let long = std.f32.min(1.0, 0.35 + p.t * 9.0) * reach
+    let core = 0.05 * fade + 0.005
+    s.put(.Rod, turned(p.x + ux * 1.75, 1.8, p.z + uz * 1.75, 0.0, p.aim, 0.0).mul(scaled(core, core, long)), pipe.fx.Tint.hex(0xff4fc8, 0.7 * fade), 0.0)
+    let pink = pipe.fx.Tint.hex(pipe.symbols.LOOKER, 1.25)
+    let bone = pipe.fx.Tint.hex(0xffc9ae, 1.15)
+    let back = pipe.symbols.reads_back(p.aim)
+    let len = RESULTS.len()
+    for lane in 0..3u64 {
+        let size = (if lane == 1 { 0.62 } else { 0.42 }) * k
+        let gap = pipe.symbols.spacing(p.aim, size)
+        let run = p.t * (if lane == 1 { 15.0 } else { 21.0 }) / gap
+        let first = std.f32.floor(run)
+        let y = 2.0 + (lane.to_f32() - 1.0) * 0.56 * k
+        for c in 0..(reach / gap).to_u64() {
+            let d = (c.to_f32() + std.f32.fract(run)) * gap
+            if d < long {
+                let n = (c + lane * 17 + len - first.to_u64() % len) % len
+                // It breaks up as it goes out.
+                let lost = fade < 1.0 && s.noise[c * 11 + lane * 5] > fade
+                let code = if lost { s.junk(g, c + lane * 60, BEATS) } else { RESULTS.byte(if back { len - 1 - n } else { n }).to_u32() }
+                s.glyph(turned(p.x + ux * (1.75 + d), y, p.z + uz * (1.75 + d) + pipe.symbols.IN_FRONT, -0.45, 0.0, 0.0), size * (0.4 + 0.6 * fade), code, dimmed(if lane == 1 { bone } else { pink }, 0.3 + 0.7 * fade))
+            }
+        }
+    }
+    let beat = std.f32.floor(p.t * BEATS)
+    for i in 0..110u64 {
+        // Every beat puts them somewhere else.
+        let d = std.f32.fract(s.noise[i + 500] + beat * 0.381_966) * reach
+        let (sa, ca) = std.f32.sin_cos(s.noise[i + 640] * std.f32.TAU + beat * 1.3)
+        let r = (0.45 + 0.6 * s.noise[i + 780]) * k
+        if d < long && s.noise[i + 930] < fade {
+            let c = if i % 9 < 5 { pink } else if i % 9 < 7 { bone } else { pipe.fx.Tint.hex(0xff1626, 1.4) }
+            s.glyph(turned(p.x + ux * (1.75 + d) + uz * ca * r, 1.8 + sa * r, p.z + uz * (1.75 + d) - ux * ca * r, -0.45, 0.0, 0.0), (0.22 + 0.24 * s.noise[i + 1080]) * k, s.junk(g, i + 1230, BEATS), c)
+        }
     }
 }
 
@@ -440,17 +520,17 @@ priv fn Scene.put_effects(mut s: Scene, g: pipe.sim.Game) {
     for b in g.fx.scorches {
         let fade = std.f32.min(1.0, b.life * 3.0)
         let flat = turned(b.x, 0.052, b.z, -QUARTER, 0.0, b.yaw)
-        s.put(.Shade, flat.mul(scaled(3.4 * b.size, 5.6 * b.size, 1.0)), white(), 0.95 * fade)
+        s.put(.Shade, flat.mul(scaled(3.4 * b.size, 5.6 * b.size * b.long, 1.0)), white(), 0.95 * fade)
         let ember = std.f32.max(0.0, (b.life - 0.7) / 0.3)
-        s.put(.Pool, turned(b.x, 0.08, b.z, -QUARTER, 0.0, b.yaw).mul(scaled(2.4 * b.size, 4.4 * b.size, 1.0)), pipe.fx.Tint.hex(0x2fd8ff, 0.3 * ember * ember), 0.0)
+        s.put(.Pool, turned(b.x, 0.08, b.z, -QUARTER, 0.0, b.yaw).mul(scaled(2.4 * b.size, 4.4 * b.size * b.long, 1.0)), dimmed(b.ember, 0.3 * ember * ember), 0.0)
     }
     for d in g.fx.stains { s.on_floor(.Pool, d.x, 0.07, d.z, d.size * 1.5, d.size, dimmed(d.tint, d.life * 0.45), 0.0) }
 }
 
-/// What the shotgun fires.
+/// The symbols thrown by the heroes' moves.
 priv fn Scene.put_symbols(mut s: Scene, g: pipe.sim.Game) {
     for b in g.fx.symbols {
-        if b.life > 0.0 {
+        if b.life > 0.0 && b.wait <= 0.0 {
             let k = std.f32.min(1.0, b.life / b.span)
             let beat = std.f32.floor(b.life * 22.0)
             let n = s.noise[(b.seed.to_u64() * 13 + beat.to_u64() * 37) % 1600]
