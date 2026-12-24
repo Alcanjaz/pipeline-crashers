@@ -89,7 +89,21 @@ pub struct Player {
     recoil: f32 = 0.0
 }
 
+/// PROTOTYPE (intro): lets the page direct the room before the first wave.
+/// While `on`, no waves come, nothing is won or lost, and errors only strike when told to.
+@derive(Copy)
+pub struct Stage {
+    on: bool = false, hero: bool = true, clock: bool = false
+    pace: f32 = 1.0, corruption: f32 = 0.0
+    eye_x: f32 = 0.0, eye_y: f32 = 9.2, eye_z: f32 = 14.9
+    focus_x: f32 = 0.0, focus_y: f32 = 1.2, focus_z: f32 = -0.9
+    fov: f32 = 0.506
+    /// 1 is the directed camera, 0 the normal one. Eases back once the stage is off.
+    weight: f32 = 0.0
+}
+
 pub struct Game {
+    stage: Stage
     phase: Phase = .Ready
     now: f32 = 0.0
     clock: f32 = WAVE_SECONDS
@@ -142,12 +156,37 @@ pub const EVENT_FINISHER: u32 = 65536
 pub fn Game.new(seed: u32) -> Game {
     Game {
         player: Player {}, foes: [], fx: pipe.fx.Fx.new(seed ^ 0x5bd1_e995)
-        rng: pipe.rng.Rng.new(seed), held: Input {}
+        rng: pipe.rng.Rng.new(seed), held: Input {}, stage: Stage {}
     }
+}
+
+/// PROTOTYPE (intro): puts a hero on the stage with every attack ready.
+pub fn Game.place(mut g: Game, hero: u32, x: f32, z: f32, aim: f32, drop: bool) {
+    let h: Hero = match hero { 0 => .Lin, 1 => .Enforce, _ => .Looker }
+    g.player = Player { hero: h, x, z, aim }
+    g.action_wish = 0.0
+    g.rapid_wish = 0.0
+    g.swap_wish = 0.0
+    if drop {
+        g.player.y = 3.0
+        g.events |= EVENT_SWAP
+        g.begin(.Drop)
+    }
+}
+
+/// PROTOTYPE (intro): sends in one error. With `strikes` it winds up straight away.
+pub fn Game.send(mut g: Game, kind: u32, x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, strikes: bool) {
+    let k: Kind = match kind { 0 => .Mite, 1 => .Bug, 2 => .Block, _ => .Smell }
+    if g.foes.len() >= 24 { return }
+    if strikes { g.events |= EVENT_ALERT }
+    g.foes.push(Foe { kind: k, hp: k.health(), x, y, z, vx, vy, vz, windup: if strikes { 0.001 } else { 0.0 } })
 }
 
 /// Starts a fresh run.
 pub fn Game.start(mut g: Game) {
+    g.stage.on = false
+    g.stage.hero = true
+    g.stage.pace = 1.0
     g.player = Player {}
     g.wave = 1
     g.boosts = [0, 0, 0]
@@ -171,7 +210,7 @@ pub fn Game.start(mut g: Game) {
     g.events = 0
 }
 
-pub fn Game.errors_left(g: Game) -> u32 { wave_errors(g.wave) - g.smashed }
+pub fn Game.errors_left(g: Game) -> u32 { wave_errors(g.wave) - std.num.min(g.smashed, wave_errors(g.wave)) }
 
 /// Starts the wave in `g.wave` with a full clock and every move ready.
 priv fn Game.begin_wave(mut g: Game) {
@@ -261,16 +300,18 @@ priv fn Game.step(mut g: Game, dt: f32) {
     g.rapid_wish -= dt
     g.swap_wish -= dt
     if g.phase is .Playing {
-        g.clock -= dt
-        g.spawn(dt)
+        if !g.stage.on || g.stage.clock { g.clock = std.f32.max(0.0, g.clock - dt) }
+        if !g.stage.on { g.spawn(dt) }
         g.step_player(dt)
         g.step_foes(dt)
-        if g.smashed >= wave_errors(g.wave) { g.finish(.Cleared) }
+        if g.stage.on {}
+        else if g.smashed >= wave_errors(g.wave) { g.finish(.Cleared) }
         else if g.clock <= 0.0 {
             g.clock = 0.0
             g.finish(.TimedOut)
         }
     }
+    if !g.stage.on { g.stage.weight = std.f32.max(0.0, g.stage.weight - dt / 1.1) }
     g.fx.step(dt)
     let goal = g.corruption_goal()
     g.corruption += (goal - g.corruption) * std.f32.min(1.0, dt * 1.8)
@@ -287,6 +328,7 @@ priv fn Game.finish(mut g: Game, phase: Phase) {
 }
 
 priv fn Game.corruption_goal(g: Game) -> f32 {
+    if g.stage.on { return g.stage.corruption }
     match g.phase {
         .Ready => 0.55,
         .Cleared => 0.0,
@@ -352,10 +394,10 @@ priv fn Game.step_foes(mut g: Game, dt: f32) {
         } else {
             f.yaw = std.f32.atan2(dx, dz)
             if grounded && d > 1.2 {
-                f.vx += dx / d * f.kind.speed() * hurry * dt * 9.0
-                f.vz += dz / d * f.kind.speed() * hurry * dt * 9.0
+                f.vx += dx / d * f.kind.speed() * hurry * g.stage.pace * dt * 9.0
+                f.vz += dz / d * f.kind.speed() * hurry * g.stage.pace * dt * 9.0
             }
-            if grounded && f.rest <= 0.0 && f.age > 0.8 && d < reach - 0.15 && attackers < max_attackers {
+            if !g.stage.on && grounded && f.rest <= 0.0 && f.age > 0.8 && d < reach - 0.15 && attackers < max_attackers {
                 f.windup = 0.001
                 g.events |= EVENT_ALERT
                 attackers += 1

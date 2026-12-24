@@ -68,7 +68,7 @@ pub fn Scene.build(mut s: Scene, g: pipe.sim.Game, dt: f32, aspect: f32, calm: b
     s.put_deploy_light(g)
     s.put_haze(g)
     s.put_rain(g)
-    if g.phase is .Playing | .TimedOut { s.put_hero(g, dt) }
+    if g.phase is .Playing | .TimedOut && g.stage.hero { s.put_hero(g, dt) }
     if g.phase is .Cleared { s.put_hero(g, dt) }
     s.put_foes(g)
     s.put_effects(g)
@@ -86,13 +86,17 @@ priv fn Scene.aim_camera(mut s: Scene, g: pipe.sim.Game, dt: f32, aspect: f32, c
     let sx = std.f32.sin(g.now * 71.0) * power
     let sy = std.f32.sin(g.now * 83.0 + 2.0) * power
     let roll = std.f32.sin(g.now * 57.0 + 1.0) * power * 0.045
-    let eye = math.Vec3.new(s.eye_x + sx, 9.2 + sy, 14.9 + s.eye_z)
-    let focus = math.Vec3.new(s.eye_x + sx * 0.5, 1.2 + sy * 0.5, s.eye_z - 0.9)
+    // PROTOTYPE (intro): blend towards the directed camera.
+    let c = g.stage
+    let w = c.weight * c.weight * (3.0 - 2.0 * c.weight)
+    let near = if w > 0.0 { 0.6 } else { 2.0 }
+    let eye = math.Vec3.new(std.f32.lerp(s.eye_x, c.eye_x, w) + sx, std.f32.lerp(9.2, c.eye_y, w) + sy, std.f32.lerp(14.9 + s.eye_z, c.eye_z, w))
+    let focus = math.Vec3.new(std.f32.lerp(s.eye_x, c.focus_x, w) + sx * 0.5, std.f32.lerp(1.2, c.focus_y, w) + sy * 0.5, std.f32.lerp(s.eye_z - 0.9, c.focus_z, w))
     let view = math.Mat4.look_at_rh(eye, focus, math.Vec3.new(std.f32.sin(roll), std.f32.cos(roll), 0.0))
-    let clip = math.Mat4.perspective_rh_no(0.506, aspect, 2.0, 60.0).mul(view)
-    let danger = g.phase is .Playing && g.clock < 15.0
+    let clip = math.Mat4.perspective_rh_no(std.f32.lerp(0.506, c.fov, w), aspect, near, 60.0).mul(view)
+    let danger = !g.stage.on && g.phase is .Playing && g.clock < 15.0
     let flicker = if danger && !calm { 0.86 + 0.14 * std.f32.sin(g.now * 9.0) } else { 1.0 }
-    let glow = pipe.fx.Tint.hex(g.player.hero.color(), 1.0)
+    let glow = pipe.fx.Tint.hex(g.player.hero.color(), if g.stage.hero { 1.0 } else { 0.0 })
     let cells: [f32; 36] = [
         clip.x_axis.x, clip.x_axis.y, clip.x_axis.z, clip.x_axis.w,
         clip.y_axis.x, clip.y_axis.y, clip.y_axis.z, clip.y_axis.w,
@@ -426,5 +430,5 @@ priv fn Scene.put_reflections(mut s: Scene, g: pipe.sim.Game) {
     let breach = 0.05 + g.corruption * 0.24
     s.on_floor(.Pool, pipe.room.BREACH_X, 0.06, -0.9, 4.6, 8.0, pipe.fx.Tint.hex(0xff0f20, breach), 0.0)
     s.put(.Pool, at(pipe.room.BREACH_X, 1.9, pipe.room.WALL_Z + 0.9).mul(scaled(7.0, 6.0, 1.0)), pipe.fx.Tint.hex(0xff0f20, breach * 0.55), 0.0)
-    if !(g.phase is .Ready) { s.on_floor(.Pool, g.player.x, 0.065, g.player.z + 0.5, 3.2, 2.4, pipe.fx.Tint.hex(g.player.hero.color(), 0.22), 0.0) }
+    if !(g.phase is .Ready) && g.stage.hero { s.on_floor(.Pool, g.player.x, 0.065, g.player.z + 0.5, 3.2, 2.4, pipe.fx.Tint.hex(g.player.hero.color(), 0.22), 0.0) }
 }

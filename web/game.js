@@ -2,6 +2,7 @@
 import { createRenderer } from './render.js';
 import { createInput, onTap, stopTapZoom } from './input.js';
 import { createAudio } from './audio.js';
+import { createIntro, createProtoBar } from './intro.js'; // PROTOTYPE
 
 const MAX_INSTANCES = 4400;
 const INSTANCE_FLOATS = 16;
@@ -58,6 +59,17 @@ async function loadGame() {
   return {
     models,
     start: () => wasm.pc_start(app),
+    // PROTOTYPE (intro)
+    stage: {
+      open: () => wasm.pc_stage_open(app),
+      set: (hero, clock, pace, corruption, now) => wasm.pc_stage_set(app, +hero, +clock, pace, corruption, +now),
+      camera: (...numbers) => wasm.pc_stage_camera(app, ...numbers),
+      place: (hero, x, z, aim, drop) => wasm.pc_stage_place(app, hero, x, z, aim, +drop),
+      send: (kind, x, y, z, vx, vy, vz, strikes) => wasm.pc_stage_send(app, kind, x, y, z, vx, vy, vz, +strikes),
+      clear: () => wasm.pc_stage_clear(app),
+      clock: seconds => wasm.pc_stage_clock(app, seconds),
+      burst: (x, y, z, force) => wasm.pc_stage_burst(app, x, y, z, force),
+    },
     pick: boost => !!wasm.pc_pick(app, boost),
     nextWave: () => !!wasm.pc_next_wave(app),
     frame(dt, input, aspect, calm) {
@@ -244,13 +256,16 @@ function play() {
   audio.wake();
   game.start();
   fight(1);
+  goFullScreen();
+}
+function goFullScreen() {
   if (touch.matches && document.documentElement.requestFullscreen) {
     // Works on Android. iPhones have no full screen for pages; there it plays inside Safari.
     document.documentElement.requestFullscreen({ navigationUI: 'hide' })
       .then(() => screen.orientation?.lock?.('landscape')).catch(() => {});
   }
 }
-onTap($('play'), play);
+onTap($('play'), () => { goFullScreen(); audio.wake(); watchIntro(); }); // PROTOTYPE: the intro comes first
 onTap($('again'), play);
 
 const cards = [...document.querySelectorAll('[data-boost]')];
@@ -340,6 +355,23 @@ function showStats(now, ms, work, frame) {
   window.pipeCrashersAudio = audio;
 }
 
+// PROTOTYPE (intro)
+const intro = createIntro({
+  game, audio, input, calm, updateHud,
+  render(frame, sign) {
+    renderer.setSign(...sign);
+    renderer.render(frame.instances, frame.ranges, frame.camera, calm.checked);
+  },
+  onDone: () => { lastMood = -1; fight(1); },
+});
+function watchIntro() {
+  setPaused(false);
+  moveOnAt = 0;
+  $('upgrade').hidden = $('end-card').hidden = true;
+  $('title-card').hidden = false;
+  intro.start();
+}
+
 const IDLE = { x: 0, z: 0, buttons: 0 };
 let lastSecond = 0;
 let lastMood = -1;
@@ -351,6 +383,11 @@ function tick(now) {
   if (paused || sideways.matches) return;
   time += Math.min(ms, 50) / 1000;
   const began = performance.now();
+  if (intro.running) {
+    intro.tick(Math.min(ms, 50) / 1000, aspect);
+    pacer.add(ms);
+    return;
+  }
   const playing = body.dataset.phase === 'play';
   // A long stall slows the game down instead of skipping ahead.
   const frame = game.frame(Math.min(ms, 50) / 1000, playing && !moveOnAt ? input.read() : IDLE, aspect, calm.checked);
@@ -389,3 +426,6 @@ requestAnimationFrame(tick);
 $('play').textContent = 'Start run';
 $('play').disabled = false;
 body.dataset.phase = 'menu';
+
+// PROTOTYPE (intro): Start run plays it every time. It waits for that tap because browsers allow no sound before one.
+createProtoBar(calm, watchIntro);
