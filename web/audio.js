@@ -18,7 +18,7 @@ export function createAudio() {
   const samples = new Map();
   const buffers = new Map();
   const lastPlayed = new Map();
-  let speech = null, line = null, ducked = false, over = false; // PROTOTYPE (intro)
+  let speech = null, line = null, ducked = false, over = false;
   let ctx = null, effects = null, songs = null, high = null, sources = null;
   let soundOn = true, musicOn = true, resting = false, voices = 0;
 
@@ -126,7 +126,6 @@ export function createAudio() {
       source.onended = () => { voices--; gain.disconnect(); };
       source.start();
     },
-    // PROTOTYPE (intro)
     /** Speaks these samples and cuts off the line before. Nothing to say just stops.
      *  `quiet` turns everything else down until the line ends. */
     say(samples, quiet = false) {

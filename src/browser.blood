@@ -17,7 +17,7 @@ pub fn start(app: u64) {
     std.hot.with_box_mut<App, ()>(app) { mut a => a.game.start() }
 }
 
-// PROTOTYPE (intro): what web/intro.js directs with.
+// Intro: what web/intro.js directs with.
 
 /// Turns the stage on with a fresh, empty room.
 @export("pc_stage_open")

@@ -4,7 +4,7 @@ import { createInput, onTap, stopTapZoom } from './input.js';
 import { createAudio } from './audio.js';
 import { createBars } from './bars.js';
 import { createGeneral, clearedLine, LOST_LINE } from './general.js';
-import { createIntro, createProtoBar } from './intro.js'; // PROTOTYPE
+import { createIntro } from './intro.js';
 
 const MAX_INSTANCES = 5000;
 const INSTANCE_FLOATS = 16;
@@ -71,7 +71,7 @@ async function loadGame() {
   return {
     models,
     start: () => wasm.pc_start(app),
-    // PROTOTYPE (intro)
+    // What the intro directs with.
     stage: {
       open: () => wasm.pc_stage_open(app),
       set: (hero, clock, pace, corruption, now) => wasm.pc_stage_set(app, +hero, +clock, pace, corruption, +now),
@@ -321,7 +321,12 @@ function goFullScreen() {
       .then(() => screen.orientation?.lock?.('landscape')).catch(() => {});
   }
 }
-onTap($('play'), () => { goFullScreen(); audio.wake(); watchIntro(); }); // PROTOTYPE: the intro comes first
+// The intro plays on this device's first run. It waits for a tap because browsers allow no sound before one.
+let introSeen = false;
+try { introSeen = localStorage.getItem('intro-seen') === '1'; } catch { /* private mode */ }
+$('watch').hidden = !introSeen;
+onTap($('play'), () => { if (introSeen) play(); else watchIntro(); });
+onTap($('watch'), watchIntro);
 onTap($('again'), play);
 
 const cards = [...document.querySelectorAll('[data-boost]')];
@@ -411,7 +416,6 @@ function showStats(now, ms, work, frame) {
   window.pipeCrashersAudio = audio;
 }
 
-// PROTOTYPE (intro)
 const intro = createIntro({
   game, audio, input, calm, updateHud,
   render(frame, sign, dt) {
@@ -419,13 +423,16 @@ const intro = createIntro({
     bars.update(frame.bars, dt);
     renderer.render(frame.instances, frame.ranges, frame.camera, calm.checked, bars);
   },
-  onDone: () => { lastMood = -1; fight(1); },
+  onDone() {
+    introSeen = true;
+    try { localStorage.setItem('intro-seen', '1'); } catch { /* private mode */ }
+    lastMood = -1;
+    fight(1);
+  },
 });
 function watchIntro() {
-  setPaused(false);
-  moveOnAt = 0;
-  $('upgrade').hidden = $('end-card').hidden = true;
-  $('title-card').hidden = false;
+  goFullScreen();
+  audio.wake();
   intro.start();
 }
 const IDLE = { x: 0, z: 0, buttons: 0 };
@@ -493,6 +500,3 @@ requestAnimationFrame(tick);
 $('play').textContent = 'Start run';
 $('play').disabled = false;
 body.dataset.phase = 'menu';
-
-// PROTOTYPE (intro): Start run plays it every time. It waits for that tap because browsers allow no sound before one.
-createProtoBar(calm, watchIntro);

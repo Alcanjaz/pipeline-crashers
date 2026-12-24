@@ -1,5 +1,4 @@
-// PROTOTYPE, throwaway. Question: which opening makes a new player understand what to do before wave 1?
-// The answer, and what the final build still has to do, is in PROTOTYPE.md.
+// The intro, "Last rebuild": who you are, then what to do before wave 1. Why it is like this is in PROTOTYPE.md.
 // Every shot, timing and word is in SHOTS below. src/ only has the "stage" it directs (pc_stage_*).
 import { onTap } from './input.js';
 import { speak } from './voice.js';
@@ -295,32 +294,13 @@ export function createIntro({ game, audio, input, calm, render, updateHud, onDon
 
   // Any tap or key skips.
   onTap($('skip'), () => intro.skip());
-  addEventListener('pointerup', e => { if (script && !e.target.closest('#proto, #skip')) intro.skip(); });
+  addEventListener('pointerup', e => { if (script && !e.target.closest('#paused, #skip')) intro.skip(); });
   addEventListener('keydown', e => {
-    if (!script || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.code === 'KeyR' || e.target.closest?.('#proto')) return;
+    if (!script || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('#paused')) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     intro.skip();
   }, true);
 
   return intro;
-}
-
-/** The prototype's own controls: replay, and try it calm. */
-export function createProtoBar(calm, watch) {
-  const bar = document.getElementById('proto');
-  const button = (text, act) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = text;
-    onTap(b, () => { act(); b.blur(); });
-    bar.append(b);
-    return b;
-  };
-  button('Replay', watch);
-  const calmly = button('Calm', () => { calm.click(); watch(); });
-  const mark = () => calmly.setAttribute('aria-pressed', calm.checked);
-  calm.addEventListener('change', mark);
-  addEventListener('keydown', e => { if (e.code === 'KeyR' && !e.repeat && !e.metaKey && !e.ctrlKey) watch(); });
-  mark();
 }

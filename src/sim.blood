@@ -136,7 +136,7 @@ pub struct Player {
     recoil: f32 = 0.0
 }
 
-/// PROTOTYPE (intro): lets the page direct the room before the first wave.
+/// Intro: lets the page direct the room before the first wave.
 /// While `on`, no waves come, nothing is won or lost, and errors only strike when told to.
 @derive(Copy)
 pub struct Stage {
@@ -216,7 +216,7 @@ pub fn Game.new(seed: u32) -> Game {
 /// How big symbols are drawn. The intro films the heroes up close, so there they are smaller.
 pub fn Game.close_up(g: Game) -> f32 { if g.stage.on { 0.7 } else { 1.0 } }
 
-/// PROTOTYPE (intro): puts a hero on the stage with every attack ready.
+/// Intro: puts a hero on the stage with every attack ready.
 pub fn Game.place(mut g: Game, hero: u32, x: f32, z: f32, aim: f32, drop: bool) {
     let h: Hero = match hero { 0 => .Lin, 1 => .Enforce, _ => .Looker }
     g.player = Player { hero: h, x, z, aim }
@@ -230,7 +230,7 @@ pub fn Game.place(mut g: Game, hero: u32, x: f32, z: f32, aim: f32, drop: bool) 
     }
 }
 
-/// PROTOTYPE (intro): sends in one error. With `strikes` it winds up straight away.
+/// Intro: sends in one error. With `strikes` it winds up straight away.
 pub fn Game.send(mut g: Game, kind: u32, x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, strikes: bool) {
     let k: Kind = match kind { 0 => .Mite, 1 => .Bug, 2 => .Block, _ => .Smell }
     if g.foes.len() >= 24 { return }
