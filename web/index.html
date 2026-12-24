@@ -23,6 +23,7 @@
 <meta property="og:image:alt" content="Lin, Enforce and Looker fighting glitchy red bugs, above the title Pipe Crashers">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="intro.css">
 <link rel="preload" href="fonts/grenze-gotisch-800.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="pipe.wasm" as="fetch" type="application/wasm" crossorigin>
 </head>
@@ -37,6 +38,12 @@
   <div class="right"><small>CI timeout</small><b id="clock">0:45</b><button id="pause" type="button" aria-label="Pause"><i></i><i></i></button></div>
 </div>
 <div id="banner" role="status"></div>
+
+<!-- PROTOTYPE (intro) -->
+<p id="say" role="status"><b></b><span></span></p>
+<div id="big" aria-hidden="true"></div>
+<button id="skip" type="button">Skip</button>
+<div id="proto"></div>
 
 <div id="pad">
   <button id="swap" type="button"><span id="swap-name">Enforce</span><small>Swap</small></button>

@@ -1,0 +1,56 @@
+/* PROTOTYPE, throwaway: the intro and its switcher. See intro.js. */
+#say, #big, #skip { display: none; }
+[data-intro] :is(#say, #skip) { display: block; }
+[data-intro] #big:not(:empty) { display: block; }
+[data-intro] #pause { display: none !important; }
+
+/* Only the piece of the display a shot is about. */
+[data-intro] :is(#hud .left, #hud .right, #streak, #stick-zone, #pad button) { visibility: hidden; }
+[data-show~=clock] #hud .right, [data-show~=meter] #streak, [data-show~=swap] #swap { visibility: visible; }
+[data-intro] #count { visibility: hidden; }
+[data-intro] #hud { z-index: 3; }
+#clock { transform-origin: 100% 0; transition: transform 160ms ease-out; }
+[data-point=clock] #hud #clock { color: var(--red); transform: scale(1.45); }
+[data-point=clock] #hud .right small { opacity: 0; }
+
+/* The real Swap button, bigger, in its real corner. */
+[data-intro] #pad { z-index: 3; }
+[data-intro] #pad #swap { transform: scale(1.7); transform-origin: 50% 70%; background: rgb(5 2 3 / .85); transition: transform 110ms ease-out; }
+[data-intro][data-point=swap] #pad #swap { outline: 3px solid #fff; outline-offset: 4px; }
+[data-intro] #pad #swap.down { transform: scale(1.4); background: var(--next); color: #050203; }
+[data-intro] #pad #swap.down small { color: inherit; }
+body:not(:has(#calm:checked))[data-intro][data-point=swap] #pad #swap { animation: beckon .25s ease-in-out infinite alternate; }
+@keyframes beckon { to { outline-offset: 9px; } }
+@media not all and (any-pointer: coarse) {
+  [data-intro] #swap::after { content: "L or Q"; margin-top: 3px; font: 600 9px/1 system-ui, sans-serif; }
+}
+
+#say {
+  position: fixed; z-index: 3; inset: auto 2vw max(4vh, env(safe-area-inset-bottom, 0px)); margin: 0;
+  text-align: center; text-wrap: balance; pointer-events: none; opacity: 0;
+  font: 800 min(24vh, 10.5vw)/.8 var(--gothic); letter-spacing: -.015em; text-shadow: 0 3px 0 #000, 0 0 24px #000, 0 0 40px #000;
+}
+#say.in { opacity: 1; }
+#say b { display: block; margin-bottom: .1em; font-size: .42em; letter-spacing: 0; color: var(--c); }
+#say b:empty { display: none; }
+body:not(:has(#calm:checked)) #say.in { animation: land .16s cubic-bezier(.2, .8, .3, 1); }
+@keyframes land { from { transform: scale(1.35); opacity: 0; } }
+
+#big {
+  position: fixed; z-index: 3; inset: 12% 0 auto; margin: 0; text-align: center; pointer-events: none;
+  font: 900 min(38vh, 24vw)/1 var(--loud); font-variant-numeric: tabular-nums; text-shadow: 0 4px 0 #000, 0 0 40px #000;
+}
+#big.cost { font-size: min(20vh, 12vw); color: var(--red); }
+body:not(:has(#calm:checked)) #big.in { animation: land .18s cubic-bezier(.2, .8, .3, 1); }
+
+#skip {
+  position: fixed; z-index: 4; top: calc(var(--top) + 56px); right: calc(var(--side-r) - 12px);
+  min-width: 64px; min-height: 44px; padding: 0 12px; border: 0; background: none;
+  font: 600 16px/1 system-ui, sans-serif; text-align: right; text-shadow: 0 1px 3px #000, 0 0 10px #000;
+}
+
+/* The switcher. Looks foreign on purpose. */
+#proto { position: fixed; z-index: 5; top: calc(var(--top) + 78px); left: var(--side-l); display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: #fff; }
+body[data-phase=menu] #proto { top: var(--top); left: auto; right: var(--side-r); }
+#proto button { min-width: 34px; min-height: 34px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: #111; font: 600 13px/1 system-ui, sans-serif; }
+#proto button[aria-pressed=true] { background: #111; color: #fff; }
