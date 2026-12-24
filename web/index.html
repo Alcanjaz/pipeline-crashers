@@ -40,6 +40,7 @@
   <div class="right"><small>CI timeout</small><b id="clock">0:45</b><button id="pause" type="button" aria-label="Pause"><i></i><i></i></button></div>
 </div>
 <div id="banner" role="status"></div>
+<p id="order" aria-live="polite"></p>
 
 <!-- PROTOTYPE (intro) -->
 <p id="say" role="status"><b></b><span></span></p>
@@ -66,6 +67,7 @@
   </section>
   <section id="end-card" hidden>
     <h2 data-text="CI timed out">CI timed out</h2>
+    <p id="end-order" class="order"></p>
     <p id="end-line"></p>
     <dl>
       <div><dt>Smashed</dt><dd id="end-smashed"></dd></div>
@@ -85,6 +87,7 @@
 
 <section id="upgrade" aria-labelledby="upgrade-title" hidden>
   <h2 id="upgrade-title"></h2>
+  <p id="upgrade-order" class="order"></p>
   <p id="upgrade-line" role="status"></p>
   <div id="cards" class="cards">
     <button type="button" data-boost="0"><b>Less cooldown</b><span></span></button>

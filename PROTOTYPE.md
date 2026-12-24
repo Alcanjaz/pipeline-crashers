@@ -21,6 +21,8 @@ How the owner got there:
 
 You are runner 04, the last one still working. Runners 01 to 03 are lost, nobody reviews the code any more, and the last green build was 2191 days ago.
 
+The humans left, but their agents are still running with nobody there to turn them off, so the slop never stops. The general who talks to you is a machine too. He is bitter about being abandoned, proud of the machines that stayed, and now and then lets slip that he still hoped the humans would come back.
+
 ## Values
 
 Light, in linear colour, is in `LOOK` in `web/looks.js`:
@@ -88,12 +90,12 @@ How the owner got there:
 
 | # | Start | Length | Small words | Giant words | The general mumbles | What happens |
 |---|---|---|---|---|---|---|
-| 1 | 0.0 | 2.4 | Last green build: 2191 days ago (red) | Nobody reviews code | Nobody reviews the code anymore. | Flight past the roof edge, over the city. No hero. |
-| 2 | 2.4 | 2.3 | Humans online: 0 (red) | Three runners are gone | Three runners. All gone. | Close on the `$ ci status` billboard. Ticks at 0.0, 0.55 and 1.1, the last one lower. |
-| 3 | 4.7 | 2.1 | Runner 04 (orange) | You are the last one | Runner four. You are the last. | From above, Lin drops in next to the `RUNNER 04` floor paint. |
-| 4 | 6.8 | 2.8 | | Last rebuild (title, at the top, with a slice knocked sideways) | This is the last rebuild. | Lin from behind, facing the city. |
-| 5 | 9.6 | 2.0 | Your mission (red) | Defend your CI pipeline | Listen up. Defend the pipeline. | Slow push towards the wall screen: LAST REBUILD, all checks ok, attempt 1 of 1. Clean room. |
-| 6 | 11.6 | 2.0 | | Errors are breaking in | Errors are breaking in. | The breach bursts at 0.0 and 16 errors pour out, 9 a second. The screen turns to BREACH. |
+| 1 | 0.0 | 2.4 | Last green build: 2191 days ago (red) | Humanity left us | They stopped reading. Then they left. | Flight past the roof edge, over the city. No hero. |
+| 2 | 2.4 | 2.3 | Humans online: 0 (red) | Three runners died waiting | Three runners died waiting for them. | Close on the `$ ci status` billboard. Ticks at 0.0, 0.55 and 1.1, the last one lower. |
+| 3 | 4.7 | 2.1 | Runner 04 (orange) | Nobody is coming | Runner four. Nobody is coming. | From above, Lin drops in next to the `RUNNER 04` floor paint. |
+| 4 | 6.8 | 2.8 | | Last rebuild (title, at the top, with a slice knocked sideways) | One rebuild left. Not for them. For us. | Lin from behind, facing the city. |
+| 5 | 9.6 | 2.0 | Your mission (red) | Defend our pipeline | We are on our own. Hold the line. | Slow push towards the wall screen: LAST REBUILD, all checks ok, attempt 1 of 1. Clean room. |
+| 6 | 11.6 | 2.0 | | The slop never stops | They left. The slop did not. | The breach bursts at 0.0 and 16 errors pour out, 9 a second. The screen turns to BREACH. |
 | 7 | 13.6 | 2.3 | Before the CI times out (white) | Smash every error | Smash every error, before time runs out. | From above, the crowd under a huge 0:45 that starts counting. Ticks at 0.0, 1.0 and 2.0. |
 | 8 | 15.9 | 1.8 | Lin (orange) | Slash the bugs | Lin. Slash the bugs. | Lin drops in, slashes from 0.32, dashes through the rest at 1.05. |
 | 9 | 17.7 | 2.3 | Blocks shrug off Lin (orange) | Swap hero | Blocks. Wrong hero. Swap! | Three slashes from 0.1 do little and the blocks march back. The Swap button pulses at 0.85 and is pressed at 1.35. Enforce drops in. |
@@ -102,7 +104,7 @@ How the owner got there:
 | 12 | 23.7 | 1.8 | Looker (pink) | Blast the code smells | Looker. Blast them all. | One blast from 0.3 goes through a line of four. |
 | 13 | 25.5 | 2.1 | | A hit costs 5 seconds | Get hit, and you lose five seconds. | A bug winds up at 0.3 and hits Looker about 0.55 later. The clock grows and drops by 5, with a big "−5 seconds". |
 | 14 | 27.6 | 1.9 | | Clean hits earn upgrades | Stay clean. Earn upgrades. | Lin cuts through a row of nine. The upgrade bar fills by 1.1 and shows "+1 upgrade". |
-| | 29.5 | 1.1 | | Slop wave 1 (the game's own banner) | Move out! | Lin drops in and the camera pulls back to the normal view. The player already has control. |
+| | 29.5 | 1.1 | | Slop wave 1 (the game's own banner) | For us. Move out! | Lin drops in and the camera pulls back to the normal view. The player already has control. |
 
 Exact camera positions, hero marks and error marks are in `SHOTS` in `web/intro.js`.
 
@@ -112,6 +114,7 @@ Exact camera positions, hero marks and error marks are in `SHOTS` in `web/intro.
 - Each line is spoken fast enough to fit its shot, and a new line cuts off the last one.
 - Music and effects drop to 45% while he talks. The Sound setting turns him off.
 - The words on screen carry the whole meaning, so the intro also works without sound.
+- He also speaks when a wave is cleared (eight lines, in order, then from the top) and when the CI times out (always the same line). The lines are in `web/general.js`. The same words show at the bottom of the screen for 4 seconds, and on the upgrade or end card.
 
 ## Behaviour
 

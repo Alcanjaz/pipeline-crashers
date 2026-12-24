@@ -3,6 +3,7 @@ import { createRenderer } from './render.js';
 import { createInput, onTap, stopTapZoom } from './input.js';
 import { createAudio } from './audio.js';
 import { createBars } from './bars.js';
+import { createGeneral, clearedLine, LOST_LINE } from './general.js';
 import { createIntro, createProtoBar } from './intro.js'; // PROTOTYPE
 
 const MAX_INSTANCES = 5000;
@@ -264,6 +265,17 @@ function announce(text) {
   banner.classList.add('show');
 }
 
+const general = createGeneral();
+/** The general speaks, with his words at the bottom of the screen and on the card that comes next. */
+function order(text) {
+  const words = $('order');
+  words.textContent = $('upgrade-order').textContent = $('end-order').textContent = `“${text}”`;
+  words.classList.remove('show');
+  void words.offsetWidth;
+  words.classList.add('show');
+  audio.say(general(text), true);
+}
+
 /** Words over an error: who has to break its property, or that it just broke. */
 function showNotes(notes, camera) {
   for (const [x, y, z, property, broken] of notes) {
@@ -297,6 +309,7 @@ function fight(wave) {
 
 function play() {
   audio.wake();
+  audio.say(null);
   game.start();
   fight(1);
   goFullScreen();
@@ -461,6 +474,7 @@ function tick(now) {
     if (s.phase !== PLAYING && !moveOnAt) {
       moveOnAt = time + (s.phase === CLEARED ? 1 : 1.4);
       audio.play(s.phase === CLEARED ? 'cleared' : 'over');
+      order(s.phase === CLEARED ? clearedLine(s.wave) : LOST_LINE);
     }
     if (moveOnAt && time >= moveOnAt) {
       if (s.phase === TIMED_OUT) showEnd(s);

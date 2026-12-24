@@ -88,23 +88,23 @@ export function createIntro({ game, audio, input, calm, render, updateHud, onDon
   const SHOTS = [
     // "Last rebuild": who you are and why it matters, before what to do. `still` keeps calm mode's camera in place.
     {
-      len: 2.4, voice: 'Nobody reviews the code anymore.', words: ['Nobody reviews code', 'Last green build: 2191 days ago', 'var(--red)'],
+      len: 2.4, voice: 'They stopped reading. Then they left.', words: ['Humanity left us', 'Last green build: 2191 days ago', 'var(--red)'],
       from: [[-5.5, 7.4, -3.0], [-2.5, -5.5, -18]], to: [[-2.5, 6.8, -4.2], [-0.5, -5.5, -18]], fov: 0.85, still: true,
       set() { show(''); stage({ corruption: 0 }, true); },
     },
     {
-      len: 2.3, voice: 'Three runners. All gone.', words: ['Three runners are gone', 'Humans online: 0', 'var(--red)'],
+      len: 2.3, voice: 'Three runners died waiting for them.', words: ['Three runners died waiting', 'Humans online: 0', 'var(--red)'],
       from: [[1.3, 1.0, -4.75], [0.95, 0.45, -7.6]], to: [[1.0, 0.95, -4.9], [0.9, 0.42, -7.6]], fov: 1.08, still: true,
       set() { audio.play('tick'); },
       cues: [[0.55, () => audio.play('tick')], [1.1, () => audio.play('tick', 1, 0.7)]],
     },
     {
-      len: 2.1, voice: 'Runner four. You are the last.', words: ['You are the last one', 'Runner 04', 'var(--lin)'],
+      len: 2.1, voice: 'Runner four. Nobody is coming.', words: ['Nobody is coming', 'Runner 04', 'var(--lin)'],
       from: [[-4.2, 9.6, 9.6], [-4.2, 0, 2.7]], to: [[-4.2, 8.8, 9.2], [-4.2, 0, 2.7]], fov: 0.62, still: true,
       set() { place(LIN, -4.2, 1.7); },
     },
     {
-      len: 2.8, voice: 'This is the last rebuild.', words: [''],
+      len: 2.8, voice: 'One rebuild left. Not for them. For us.', words: [''],
       from: [[-1.4, 1.5, 9.6], [-0.7, 2.6, -4]], to: [[-1.2, 1.7, 10.8], [-0.7, 2.9, -4]], fov: 0.6, still: true,
       set() {
         // Lin from behind, facing the city.
@@ -115,12 +115,12 @@ export function createIntro({ game, audio, input, calm, render, updateHud, onDon
       },
     },
     {
-      len: 2.0, voice: 'Listen up. Defend the pipeline.', words: ['Defend your CI pipeline', 'Your mission', 'var(--red)'],
+      len: 2.0, voice: 'We are on our own. Hold the line.', words: ['Defend our pipeline', 'Your mission', 'var(--red)'],
       from: [[0.5, 2.5, 3.2], [-0.3, 2.35, -3.8]], to: [[0.1, 2.6, 2.0], [-0.35, 2.5, -3.8]],
       set() { loud(''); show(''); stage({ corruption: 0, heroOn: false }, true); },
     },
     {
-      len: 2.0, voice: 'Errors are breaking in.', words: ['Errors are breaking in'],
+      len: 2.0, voice: 'They left. The slop did not.', words: ['The slop never stops'],
       from: [[2.6, 1.0, 6.4], [3.1, 1.3, -3.4]], to: [[2.3, 1.4, 8.0], [2.9, 0.9, -3.4]], fov: 0.6,
       set() {
         s.sign = BROKEN;
@@ -218,11 +218,11 @@ export function createIntro({ game, audio, input, calm, render, updateHud, onDon
       },
     },
   ];
-  const SEND_OFF = 'Move out!';
+  const SEND_OFF = 'For us. Move out!';
 
   // Made ahead of time, so nothing stutters mid-shot.
   const lines = SHOTS.map(shot => speak(shot.voice, shot.len));
-  const sendOff = speak(SEND_OFF, 1);
+  const sendOff = speak(SEND_OFF, 1.4);
 
   function* play() {
     for (const [i, shot] of SHOTS.entries()) {

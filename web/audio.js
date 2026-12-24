@@ -18,7 +18,7 @@ export function createAudio() {
   const samples = new Map();
   const buffers = new Map();
   const lastPlayed = new Map();
-  let speech = null, line = null, ducked = false; // PROTOTYPE (intro)
+  let speech = null, line = null, ducked = false, over = false; // PROTOTYPE (intro)
   let ctx = null, effects = null, songs = null, high = null, sources = null;
   let soundOn = true, musicOn = true, resting = false, voices = 0;
 
@@ -59,9 +59,9 @@ export function createAudio() {
 
   function applyMix() {
     if (!ctx) return;
-    glide(effects.gain, soundOn ? (ducked ? 0.45 : 1) : 0, 0.05);
+    glide(effects.gain, soundOn ? (ducked || over ? 0.45 : 1) : 0, 0.05);
     glide(speech.gain, soundOn ? 1.5 : 0, 0.05);
-    glide(songs.gain, musicOn ? MUSIC_VOLUME * (ducked ? 0.45 : 1) : 0, 0.2);
+    glide(songs.gain, musicOn ? MUSIC_VOLUME * (ducked || over ? 0.45 : 1) : 0, 0.2);
   }
 
   return {
@@ -127,10 +127,13 @@ export function createAudio() {
       source.start();
     },
     // PROTOTYPE (intro)
-    /** Speaks these samples and cuts off the line before. Nothing to say just stops. */
-    say(samples) {
+    /** Speaks these samples and cuts off the line before. Nothing to say just stops.
+     *  `quiet` turns everything else down until the line ends. */
+    say(samples, quiet = false) {
       line?.stop();
       line = null;
+      over = quiet && !!ctx && !!samples;
+      applyMix();
       if (!ctx || !samples) return;
       const buffer = ctx.createBuffer(1, samples.length, RATE);
       buffer.copyToChannel(samples, 0);
@@ -138,6 +141,8 @@ export function createAudio() {
       line.buffer = buffer;
       line.connect(speech);
       line.start();
+      const mine = line;
+      mine.onended = () => { if (line === mine) { line = null; over = false; applyMix(); } };
     },
     /** Turns everything else down under the voice. */
     duck(on) { ducked = on; applyMix(); },
