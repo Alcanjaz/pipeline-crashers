@@ -52,7 +52,7 @@ The server also prints an address for phones on the same Wi-Fi. Add `?stats` to 
 
 ```sh
 blood test      # game rules and scene
-node --test     # touch input
+node --test     # touch input and the general's lines
 blood check
 blood lint
 ```
@@ -77,6 +77,7 @@ There are no model or sound files. Blood builds the models from simple shapes, a
 | `web/bars.js` | Health bars |
 | `web/input.js` | Touch and keyboard |
 | `web/audio.js`, `web/sounds.js` | Playing and generating sound |
+| `web/general.js`, `web/voice.js` | What the general says between waves, and his voice |
 
 ## Deploy
 

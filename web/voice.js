@@ -49,8 +49,8 @@ function filter(q) {
 }
 const gain = hz => Math.tan(Math.PI * Math.min(hz, RATE * 0.45) / RATE);
 
-/** Samples for one line, spoken fast enough to fit in `seconds`. */
-export function speak(text, seconds) {
+/** Samples for one line, spoken fast enough to fit in `seconds`, or at his own pace. */
+export function speak(text, seconds = Infinity) {
   const v = GENERAL;
   const list = sounds(text);
   const natural = list.reduce((sum, s) => sum + s.len, 0);

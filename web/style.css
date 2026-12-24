@@ -140,6 +140,24 @@ button:focus-visible, input:focus-visible { outline: 3px solid #fff; outline-off
 #banner.show { animation: banner 1.5s ease-out; }
 @keyframes banner { 0% { opacity: 0; transform: scale(1.5); } 10%, 70% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 
+/* What the general says: at the bottom between the thumbs, then on the card that follows. */
+#order {
+  position: fixed;
+  inset: auto calc(var(--side-r) + 230px) var(--bottom) calc(var(--side-l) + 160px);
+  margin: 0;
+  text-align: center;
+  text-wrap: balance;
+  font: 800 clamp(26px, 6vh, 44px)/.95 var(--gothic);
+  color: #ffc9ae;
+  text-shadow: 0 2px 0 #000, 0 0 16px #000, 0 0 30px #000;
+  pointer-events: none;
+  opacity: 0;
+}
+#order.show { animation: order 4s ease-out; }
+@keyframes order { 0% { opacity: 0; } 5%, 85% { opacity: 1; } 100% { opacity: 0; } }
+/* Not `display`, which would start the words again on the way back to the room. */
+body:not([data-phase=play]) #order, [data-intro] #order { visibility: hidden; }
+
 #pad { position: fixed; right: var(--side-r); bottom: var(--bottom); width: 218px; height: 196px; pointer-events: none; }
 #pad button {
   position: absolute;
@@ -250,6 +268,7 @@ body:not(:has(#calm:checked)) #banner.show::after { animation: tear-in 1.5s step
 body:not(:has(#calm:checked)) :is(#menu, #paused, #upgrade)::after { animation: shards 6s steps(1) infinite; }
 
 #menu p { max-width: 460px; margin: 10px 0 0; font-size: 17px; color: #f3dcdd; }
+:is(#menu, #upgrade) .order { max-width: none; font: 800 clamp(24px, 6vh, 34px)/1 var(--gothic); color: #ffc9ae; }
 #end-card h2 { color: var(--red); }
 #end-card h2::after { color: #fff; }
 .go {
