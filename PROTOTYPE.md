@@ -65,7 +65,6 @@ Light, in linear colour, is in `LOOK` in `web/looks.js`:
 ## Left for the final build
 
 - Try it on a real phone. In headless Chrome on a computer it held 60 fps at 1280 × 640 and at 1688 × 780.
-- Take a new link preview, because `web/preview.jpg` still shows the comic heroes.
 
 # Prototype: the intro
 
