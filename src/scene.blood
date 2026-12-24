@@ -314,8 +314,8 @@ priv fn Scene.put_foes(mut s: Scene, g: pipe.sim.Game) {
             .mul(math.Mat4.from_rotation_z(std.f32.sin(g.now * 12.0 + k) * 0.06 + f.y * 0.5))
             .mul(scaled(wide, tall, wide))
         let model: pipe.models.Model = match f.kind { .Mite | .Bug => .Mite, .Block => .Block, .Smell => .Smell }
-        // About to strike: pulse towards white so the player can read it and move.
-        let flash = if hit { f.flash_power } else if wind > 0.0 { 0.18 + 0.3 * wind } else { 0.0 }
+        // White when hit. Below zero is the amber warning of an error about to strike.
+        let flash = if hit { f.flash_power } else if wind > 0.0 { -0.18 - 0.3 * wind } else { 0.0 }
         s.put(model, place, white(), flash)
         s.on_floor(.Shade, f.x, 0.05, f.z, 1.7 * size, 1.3 * size, black(), 0.75 - std.f32.min(0.5, f.y * 0.2))
     }

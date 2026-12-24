@@ -49,7 +49,7 @@ Light, in linear colour, is in `LOOK` in `web/looks.js`:
 
 - Enemies: symbols flicker across the body, two in three of their falling streaks are characters, and each types its name for its first 1.3 s: `typo`, `NaN`, `TS2322`, `TODO`.
 - Breach: three in four falling streaks are characters. The label `/dev/null` keeps losing letters.
-- Picture tears show text underneath, and red light runs down the picture as symbols.
+- One picture tear in four shows text underneath, and red light runs down the picture as symbols.
 - City: a log scrolls along the roof edge (`LOG` in `src/scene.blood`), every third tower scrolls a build log, one billboard shows `$ ci status`.
 - Deploy door: `exit 1`, then `exit 0` once the wave is clear.
 - Floor paint: `RUNNER 04`, `$ git blame`, `> no humans found`, `lint > types > lookup > deploy`.
@@ -204,6 +204,9 @@ Rebased on `main` at 099831b on 2026-12-24.
 - Enemies keep the terminal symbols flickering across their bodies, because the owner loved them. Only their sideways tearing is gone.
 - In the intro the shotgun uses blast size 0.7× and knockback 0.55×, and the shake ignores the combo. The camera is much closer there, and the full blast hid the code smells and threw them out of the picture in "Swap again".
 - Health bars and numbers also show in the intro.
+- Only one tear in four shows text underneath. With text in every tear, the owner's 1.85× glitch covered the fight late in a wave. The number of tears is unchanged.
+- An error about to strike glows amber (linear 2.6, 0.95, 0.05) instead of white, from 18% to 48% as it winds up. White now always means a hit.
+- The owner compared these two against the settled version and picked both.
 
 ## Watch out for in the final build
 

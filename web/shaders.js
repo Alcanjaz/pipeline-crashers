@@ -66,6 +66,8 @@ uniform float uFogDensity, uWet, uRain;
 uniform sampler2D uMirror;
 uniform vec2 uSize;
 out vec4 color;
+// An error about to strike glows amber, so white always means it was hit.
+vec3 flash() { return vExtra < 0.0 ? vec3(2.6, 0.95, 0.05) : vec3(1.6); }
 const vec3 KEY_DIR = normalize(vec3(-5.0, 11.0, 6.0));
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.98, 78.23))) * 43758.5); }
 float noise(vec2 p) {
@@ -130,7 +132,7 @@ void main() {
   #ifdef MIRROR
   if (vWorld.y < 0.0) discard;
   #endif
-  if (vFinish > 0.0) { color = vec4(fogged(mix(vColor * vFinish, vec3(1.6), uChunk > 0.5 ? 0.0 : vExtra)), 1.0); return; }
+  if (vFinish > 0.0) { color = vec4(fogged(mix(vColor * vFinish, flash(), uChunk > 0.5 ? 0.0 : abs(vExtra))), 1.0); return; }
   if (uChunk > 0.5 && vExtra > 0.0) { color = vec4(vColor * vExtra, 1.0); return; }
   vec3 n = normalize(vNormal);
   if (vFinish < -4.1) { color = vec4(fogged(logs(n)), 1.0); return; }
@@ -192,7 +194,7 @@ void main() {
     float on = step(0.45, hash(vec2(cell.y, beat))) * step(0.35, hash(cell + beat * 0.7));
     lit += uEdge * 0.7 * on * glyph(hash(cell + beat) * 94.0, at, dFdx(at), dFdy(at));
   }
-  color = vec4(fogged(uChunk > 0.5 ? lit : mix(lit, vec3(1.6), vExtra)), 1.0);
+  color = vec4(fogged(uChunk > 0.5 ? lit : mix(lit, flash(), abs(vExtra))), 1.0);
 }`;
 export const solidVert = HEAD + solidVertBody;
 export const solidFrag = HEAD + solidFragBody;
@@ -326,8 +328,8 @@ void main() {
     }
     c += run * (0.12 + 1.1 * mark) * uCorruption;
   }
-  // A tear in the picture shows the text underneath.
-  if (torn > 0.5 && hash(vec2(floor(column / 5.0), band + beat)) > 0.45) c = mix(c * 0.35, vec3(1.1, 0.07, 0.1), mark);
+  // One tear in four shows the text underneath, so the fight stays readable.
+  if (torn > 0.5 && hash(vec2(band, beat + 9.0)) < 0.25 && hash(vec2(floor(column / 5.0), band + beat)) > 0.45) c = mix(c * 0.35, vec3(1.1, 0.07, 0.1), mark);
   c += texture(uGlow, p).rgb * uBloom + texture(uBright, p).rgb * uBloom * 0.15;
   c *= 1.0 - 0.9 * r2;
   // Too bright for the screen: keep the hue, and let only the hottest cores go white.
