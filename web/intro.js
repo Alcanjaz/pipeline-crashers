@@ -10,7 +10,7 @@ const ACTION = 1, RAPID = 2, SWAP = 4;
 const HURT = 2;
 const RIGHT = Math.PI / 2;
 const COLORS = ['var(--lin)', 'var(--enforce)', 'var(--looker)'];
-const HEALTHY = ['BUILD OK', ['lint ....... ok', 'types ...... ok', 'lookup ..... ok', '> deploying'], false];
+const HEALTHY = ['LAST REBUILD', ['lint ....... ok', 'types ...... ok', 'lookup ..... ok', '> attempt 1 of 1'], false];
 const BROKEN = ['BREACH', ['lint ... 12 err', 'types ... 8 err', 'lookup .. ??', '> errors in pipeline'], true];
 
 const between = (a, b) => a + Math.random() * (b - a);
@@ -41,7 +41,7 @@ export function createIntro({ game, audio, input, calm, render, updateHud, onDon
     if (line) say.classList.add('in');
   }
   function loud(text, kind = '') {
-    big.textContent = text;
+    big.textContent = big.dataset.text = text;
     big.className = kind;
     void big.offsetWidth;
     if (text) big.classList.add('in');
@@ -86,10 +86,38 @@ export function createIntro({ game, audio, input, calm, render, updateHud, onDon
 
   let sent = 0;
   const SHOTS = [
+    // "Last rebuild": who you are and why it matters, before what to do. `still` keeps calm mode's camera in place.
+    {
+      len: 2.4, voice: 'Nobody reviews the code anymore.', words: ['Nobody reviews code', 'Last green build: 2191 days ago', 'var(--red)'],
+      from: [[-5.5, 7.4, -3.0], [-2.5, -5.5, -18]], to: [[-2.5, 6.8, -4.2], [-0.5, -5.5, -18]], fov: 0.85, still: true,
+      set() { show(''); stage({ corruption: 0 }, true); },
+    },
+    {
+      len: 2.3, voice: 'Three runners. All gone.', words: ['Three runners are gone', 'Humans online: 0', 'var(--red)'],
+      from: [[1.3, 1.0, -4.75], [0.95, 0.45, -7.6]], to: [[1.0, 0.95, -4.9], [0.9, 0.42, -7.6]], fov: 1.08, still: true,
+      set() { audio.play('tick'); },
+      cues: [[0.55, () => audio.play('tick')], [1.1, () => audio.play('tick', 1, 0.7)]],
+    },
+    {
+      len: 2.1, voice: 'Runner four. You are the last.', words: ['You are the last one', 'Runner 04', 'var(--lin)'],
+      from: [[-4.2, 9.6, 9.6], [-4.2, 0, 2.7]], to: [[-4.2, 8.8, 9.2], [-4.2, 0, 2.7]], fov: 0.62, still: true,
+      set() { place(LIN, -4.2, 1.7); },
+    },
+    {
+      len: 2.8, voice: 'This is the last rebuild.', words: [''],
+      from: [[-1.4, 1.5, 9.6], [-0.7, 2.6, -4]], to: [[-1.2, 1.7, 10.8], [-0.7, 2.9, -4]], fov: 0.6, still: true,
+      set() {
+        // Lin from behind, facing the city.
+        stage({ heroOn: true });
+        game.stage.place(LIN, -0.9, 2.4, Math.PI, false);
+        loud('Last rebuild', 'title');
+        audio.play('slam');
+      },
+    },
     {
       len: 2.0, voice: 'Listen up. Defend the pipeline.', words: ['Defend your CI pipeline', 'Your mission', 'var(--red)'],
       from: [[0.5, 2.5, 3.2], [-0.3, 2.35, -3.8]], to: [[0.1, 2.6, 2.0], [-0.35, 2.5, -3.8]],
-      set() { show(''); stage({ corruption: 0 }, true); },
+      set() { loud(''); show(''); stage({ corruption: 0, heroOn: false }, true); },
     },
     {
       len: 2.0, voice: 'Errors are breaking in.', words: ['Errors are breaking in'],
@@ -208,7 +236,7 @@ export function createIntro({ game, audio, input, calm, render, updateHud, onDon
         // Calm: every shot is a still camera, far enough back to hold the whole move.
         const k = calm.checked ? 0.5 : smooth(Math.min(1, t / len));
         const eye = mix(from[0], to[0], k);
-        if (calm.checked) eye[2] += 2.5;
+        if (calm.checked && !shot.still) eye[2] += 2.5;
         camera(eye, mix(from[1], to[1], k), fov);
         shot.each?.(t);
         yield;

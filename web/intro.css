@@ -54,3 +54,8 @@ body:not(:has(#calm:checked)) #big.in { animation: land .18s cubic-bezier(.2, .8
 body[data-phase=menu] #proto { top: var(--top); left: auto; right: var(--side-r); }
 #proto button { min-width: 34px; min-height: 34px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: #111; font: 600 13px/1 system-ui, sans-serif; }
 #proto button[aria-pressed=true] { background: #111; color: #fff; }
+
+/* "Last rebuild": the same gothic, with a slice knocked sideways, as the menu titles. */
+#big.title { inset: 7% 0 auto; width: fit-content; margin: 0 auto; white-space: nowrap; font: 800 min(38vh, 17vw)/.82 var(--gothic); letter-spacing: -.015em; text-shadow: 0 3px 0 #000, 0 0 24px #000, 0 0 40px #000; }
+#big.title::after { content: attr(data-text); position: absolute; inset: 0; color: var(--red); background: var(--dark); clip-path: inset(46% -4% 34% -4%); transform: translateX(.07em); text-shadow: none; }
+body:not(:has(#calm:checked)) #big.title::after { animation: tear-in 1.5s steps(1); }
