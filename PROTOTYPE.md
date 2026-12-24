@@ -197,7 +197,7 @@ Shake is 1.4× at 20 hits, 1.8× at 40, 3× at 100 and 5× at 200. "Reduce flash
 - Loose symbols: 130 per shot. Size 0.16 to 0.4, speed 4 to 36, 0.3 to 1.1 s. They jump and change character 22 times a second. At most 420 symbols exist at once.
 - Colours: blue `2fd8ff`, bone `ffc9ae`, red `ff1626`. Of 9 loose symbols, 5 are blue, 2 bone and 2 red.
 - Also per shot: 5 small pale cones at the muzzle for 0.07 s, 18 bits of wreckage, and 1 burnt patch with a faint blue glow that lasts 5 s (4 at most).
-- Sound: 1.15 s (before 0.62 s), with a crack, a deep boom, a rolling tail and a two-part pump.
+- Sound: 0.95 s (before 0.62 s). One clean, heavy hit, then its first moment repeats like a stuck recording, 22 times a second, the same beat the symbols jump at. Square-wave chirps run between, and the sound gets rougher as it fades. The two-part pump stays.
 
 ## Together with the look and the intro
 
@@ -213,5 +213,5 @@ Rebased on `main` at 099831b on 2026-12-24.
 ## Watch out for in the final build
 
 - At 5× shake the camera can jump by about a quarter of the screen height. The top end is only reached at 200 hits without being hurt.
-- The shotgun sound was made for the fireball and has not been changed for the symbols.
+- The glitchy shotgun sound was made after the owner asked for it, and was checked by measurement only. The owner has not judged it yet.
 - Frame rate on a phone was not measured.
