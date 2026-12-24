@@ -17,6 +17,75 @@ pub fn start(app: u64) {
     std.hot.with_box_mut<App, ()>(app) { mut a => a.game.start() }
 }
 
+// PROTOTYPE (intro): what web/intro.js directs with.
+
+/// Turns the stage on with a fresh, empty room.
+@export("pc_stage_open")
+pub fn stage_open(app: u64) {
+    std.hot.with_box_mut<App, ()>(app) { mut a =>
+        a.game.start()
+        a.game.stage = pipe.sim.Stage { on: true, hero: false, weight: 1.0 }
+        a.game.corruption = 0.0
+    }
+}
+
+@export("pc_stage_set")
+pub fn stage_set(app: u64, hero: bool, clock_on: bool, pace: f32, corruption: f32, now: bool) {
+    std.hot.with_box_mut<App, ()>(app) { mut a =>
+        a.game.stage.hero = hero
+        a.game.stage.clock = clock_on
+        a.game.stage.pace = pace
+        a.game.stage.corruption = corruption
+        if now { a.game.corruption = corruption }
+    }
+}
+
+@export("pc_stage_camera")
+pub fn stage_camera(app: u64, ex: f32, ey: f32, ez: f32, fx: f32, fy: f32, fz: f32, fov: f32, weight: f32) {
+    std.hot.with_box_mut<App, ()>(app) { mut a =>
+        a.game.stage.eye_x = ex
+        a.game.stage.eye_y = ey
+        a.game.stage.eye_z = ez
+        a.game.stage.focus_x = fx
+        a.game.stage.focus_y = fy
+        a.game.stage.focus_z = fz
+        a.game.stage.fov = fov
+        a.game.stage.weight = weight
+    }
+}
+
+@export("pc_stage_place")
+pub fn stage_place(app: u64, hero: u32, x: f32, z: f32, aim: f32, drop: bool) {
+    std.hot.with_box_mut<App, ()>(app) { mut a => a.game.place(hero, x, z, aim, drop) }
+}
+
+@export("pc_stage_send")
+pub fn stage_send(app: u64, kind: u32, x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, strikes: bool) {
+    std.hot.with_box_mut<App, ()>(app) { mut a => a.game.send(kind, x, y, z, vx, vy, vz, strikes) }
+}
+
+/// Empties the room of errors and leftovers, for a hard cut.
+@export("pc_stage_clear")
+pub fn stage_clear(app: u64) {
+    std.hot.with_box_mut<App, ()>(app) { mut a =>
+        a.game.foes.clear()
+        a.game.fx.clear()
+    }
+}
+
+@export("pc_stage_clock")
+pub fn stage_clock(app: u64, seconds: f32) {
+    std.hot.with_box_mut<App, ()>(app) { mut a => a.game.clock = seconds }
+}
+
+@export("pc_stage_burst")
+pub fn stage_burst(app: u64, x: f32, y: f32, z: f32, force: f32) {
+    std.hot.with_box_mut<App, ()>(app) { mut a =>
+        a.game.fx.impact(math.Vec3.new(x, y, z), force, pipe.fx.Tint.hex(0xff1d34, 1.2))
+        a.game.fx.shatter(math.Vec3.new(x, y, z), math.Vec2.new(-0.2, 1.0), 9.0, 1.2, false)
+    }
+}
+
 /// Spends an earned upgrade: 0 cooldown, 1 damage, 2 hits. False if it can't be picked now.
 @export("pc_pick")
 pub fn pick(app: u64, boost: u32) -> bool {
