@@ -132,6 +132,8 @@ const EFFECTS = {
     const noise = rng(11), f = filter(1.2), body = tone();
     return level(make(0.08, t => f(noise(), 2600).band * fall(t, 0.012) + body(240) * fall(t, 0.016) * 0.7), 0.3);
   },
+  block: () => level(metal(0.09, [420, 613]), 0.32),
+  break: () => level(add(shatter(0.22, 1.5, 91), metal(0.3, [1760, 2349]), 0.01, 0.5), 0.5),
   smash1: () => level(shatter(0.36, 1, 21), 0.6),
   smash2: () => level(shatter(0.33, 1.15, 35), 0.6),
   smash3: () => level(shatter(0.4, 0.9, 58), 0.6),

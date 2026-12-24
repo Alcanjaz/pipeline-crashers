@@ -3,7 +3,7 @@
 namespace pipe.scene
 
 pub const FLOATS_PER_INSTANCE: u64 = 16
-pub const MAX_INSTANCES: u64 = 4400
+pub const MAX_INSTANCES: u64 = 5000
 pub const CAMERA_FLOATS: u64 = 36
 
 priv const QUARTER: f32 = 1.570_796_4
@@ -316,8 +316,68 @@ priv fn Scene.put_foes(mut s: Scene, g: pipe.sim.Game) {
         // White when hit. Below zero is the amber warning of an error about to strike.
         let flash = if hit { f.flash_power } else if wind > 0.0 { -0.18 - 0.3 * wind } else { 0.0 }
         s.put(model, place, white(), flash)
+        if !(f.property is .Clean) { s.put_property(g, f, i, grow) }
         s.on_floor(.Shade, f.x, 0.05, f.z, 1.7 * size, 1.3 * size, white(), 0.75 - std.f32.min(0.5, f.y * 0.2))
     }
+}
+
+/// The shield of a property, written in terminal text: loops of `goto`, a box around `any`, or a diamond
+/// that says `trust me` and keeps changing its mind.
+priv fn Scene.put_property(mut s: Scene, g: pipe.sim.Game, f: pipe.sim.Foe, i: u64, grow: f32) {
+    let bump = std.f32.clamp(f.blocked / 0.3, 0.0, 1.0)
+    let r = (f.kind.size() * 0.95 + 0.2) * grow * (1.0 + 0.18 * bump)
+    let c = pipe.fx.Tint.hex(f.property.color(), 1.5 + 2.0 * bump)
+    let text = f.property.text()
+    // Upright and facing the camera, just in front of the error.
+    let face = turned(f.x, f.y + 0.85 * f.kind.size(), f.z + 0.55 * f.kind.size(), -0.45, 0.0, 0.0)
+    if f.property is .Any {
+        // +- any -+ on top, and plain below.
+        let top = "+- any -+"
+        let bottom = "+-------+"
+        let step = r * 0.25
+        for n in 0..9u64 {
+            let x = (n.to_f32() - 4.0) * step
+            s.glyph(face.mul(at(x, r, 0.0)), step * 1.7, top.byte(n).to_u32(), c)
+            s.glyph(face.mul(at(x, -r, 0.0)), step * 1.7, bottom.byte(n).to_u32(), c)
+        }
+        for n in 0..5u64 {
+            let y = (n.to_f32() - 2.0) * r * 0.36
+            s.glyph(face.mul(at(-4.0 * step, y, 0.0)), step * 1.8, 124, c)
+            s.glyph(face.mul(at(4.0 * step, y, 0.0)), step * 1.8, 124, c)
+        }
+    } else if f.property is .Hallucination {
+        // A second, fainter one jumps about beside it.
+        let beat = std.f32.floor(g.now * 7.0)
+        let slip = (std.f32.fract(s.noise[i + 90] * 17.0 + beat * 0.618_034) - 0.5) * 0.9 * r
+        for n in 0..20u64 {
+            let u = n.to_f32() / 5.0
+            let along = std.f32.fract(u)
+            let (x, y) = match n / 5 {
+                0 => (along, 1.0 - along),
+                1 => (1.0 - along, -along),
+                2 => (-along, along - 1.0),
+                _ => (along - 1.0, along),
+            }
+            let lies = std.f32.fract(s.noise[i * 20 + n] + std.f32.floor(g.now * 5.0) * 0.377) < 0.3
+            let code = if n % 5 == 0 { 63u32 } else if lies { s.junk(g, i * 20 + n, 8.0) } else { text.byte((n - n / 5 - 1) % text.len()).to_u32() }
+            let size = if n % 5 == 0 { 0.52 * r } else { 0.36 * r }
+            s.glyph(face.mul(at(x * r * 1.1, y * r * 1.35, 0.0)), size, code, c)
+            s.glyph(face.mul(at(x * r * 1.1 + slip, y * r * 1.35, -0.2)), size, code, dimmed(c, 0.22))
+        }
+    } else {
+        // Two crossed loops, running opposite ways.
+        for loops in 0..2u32 {
+            let way = if loops == 0 { 1.0 } else { -1.0 }
+            let lean = math.Mat4.from_rotation_z(way * 0.7 + 0.12 * std.f32.sin(g.now * 2.0 + i.to_f32()))
+            for n in 0..15u64 {
+                let a = (n.to_f32() / 15.0) * std.f32.TAU
+                let (sa, ca) = std.f32.sin_cos(-a + g.now * 0.8 * way)
+                let p = lean.transform_point3(math.Vec3.new(ca * r * 1.2, sa * r * 0.72, 0.04 * way))
+                s.glyph(face.mul(at(p.x, p.y, p.z)), 0.4 * r, if n % 5 == 4 { 126 } else { text.byte(n % 5).to_u32() }, c)
+            }
+        }
+    }
+    s.on_floor(.Pool, f.x, 0.062, f.z, 2.6 * r, 2.0 * r, dimmed(c, 0.2), 0.0)
 }
 
 priv fn Scene.put_hero(mut s: Scene, g: pipe.sim.Game, dt: f32) {
