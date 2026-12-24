@@ -285,7 +285,7 @@ export function createIntro({ game, audio, input, calm, render, updateHud, onDon
       if (script.next().done) return finish(false);
       const frame = game.frame(dt, { x: s.x, z: s.z, buttons: s.buttons }, aspect, calm.checked);
       s.status = { ...frame.status };
-      render(frame, s.sign);
+      render(frame, s.sign, dt);
       audio.react(s.status.events, s.status.streak);
       updateHud({ ...frame.status, wave: 1, ...s.fake });
       if (s.clockAsBig) big.textContent = `0:${String(Math.ceil(s.status.clock)).padStart(2, '0')}`;

@@ -168,6 +168,23 @@ pub fn frame(
     (n / pipe.scene.FLOATS_PER_INSTANCE).to_u32()
 }
 
+/// Every living error, for the health bars: how many, then six numbers each.
+@export("pc_bars")
+pub fn bars(app: u64, mut out: [f32]) -> u32 {
+    let .Some(a) = std.hot.try_box_take<App>(app) else { return 0 }
+    defer { std.hot.box_put<App>(app, move a) }
+    out[0] = a.game.foes.len().to_f32()
+    let n: u64 = 1
+    for f in a.game.foes {
+        let cells: [f32; 6] = [f.id.to_f32(), f.x, f.y + 1.45 * f.kind.size(), f.z, f.hp / f.full, f.kind.size()]
+        for c in cells {
+            out[n] = c
+            n += 1
+        }
+    }
+    n.to_u32()
+}
+
 /// Everything the on-screen display needs. The order matches `HUD` in `web/game.js`.
 @export("pc_status")
 pub fn status(app: u64, mut out: [f32]) -> u32 {

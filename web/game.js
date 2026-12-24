@@ -2,12 +2,14 @@
 import { createRenderer } from './render.js';
 import { createInput, onTap, stopTapZoom } from './input.js';
 import { createAudio } from './audio.js';
+import { createBars } from './bars.js';
 import { createIntro, createProtoBar } from './intro.js'; // PROTOTYPE
 
 const MAX_INSTANCES = 4400;
 const INSTANCE_FLOATS = 16;
 const MODELS = 25;
 const CAMERA_FLOATS = 36;
+const BAR_FLOATS = 1 + 24 * 6;
 // The order of the numbers from `pc_status` in src/browser.blood.
 const HUD = ['phase', 'clock', 'errors', 'streak', 'bestStreak', 'hero', 'charges', 'maxCharges', 'reload', 'rapid', 'hits', 'events', 'particles', 'wave', 'meter', 'owed', 'cooldown', 'damage', 'moreHits', 'smashed'];
 const PLAYING = 1, CLEARED = 2, TIMED_OUT = 3;
@@ -54,7 +56,7 @@ async function loadGame() {
   const app = wasm.pc_open(Number(query.get('seed')) || (Math.random() * 2 ** 31) >>> 0);
   const instanceFloats = MAX_INSTANCES * INSTANCE_FLOATS;
   const instanceAt = alloc(instanceFloats), rangeAt = alloc(MODELS * 2);
-  const cameraAt = alloc(CAMERA_FLOATS), statusAt = alloc(HUD.length);
+  const cameraAt = alloc(CAMERA_FLOATS), statusAt = alloc(HUD.length), barAt = alloc(BAR_FLOATS);
   const status = {};
   return {
     models,
@@ -75,9 +77,10 @@ async function loadGame() {
     frame(dt, input, aspect, calm) {
       const count = wasm.pc_frame(app, dt, input.x, input.z, input.buttons, aspect, calm ? 1 : 0, instanceAt, instanceFloats, rangeAt, MODELS * 2, cameraAt, CAMERA_FLOATS);
       wasm.pc_status(app, statusAt, HUD.length);
+      wasm.pc_bars(app, barAt, BAR_FLOATS);
       const values = floats(statusAt, HUD.length);
       HUD.forEach((name, i) => { status[name] = values[i]; });
-      return { count, status, instances: floats(instanceAt, count * INSTANCE_FLOATS), ranges: ints(rangeAt, MODELS * 2), camera: floats(cameraAt, CAMERA_FLOATS) };
+      return { count, status, bars: floats(barAt, BAR_FLOATS), instances: floats(instanceAt, count * INSTANCE_FLOATS), ranges: ints(rangeAt, MODELS * 2), camera: floats(cameraAt, CAMERA_FLOATS) };
     },
   };
 }
@@ -187,6 +190,7 @@ new ResizeObserver(fit).observe(canvas);
 fit();
 
 const audio = createAudio();
+const bars = createBars();
 
 /** A tick box that is remembered on this device. */
 function setting(id, fallback, apply) {
@@ -358,9 +362,10 @@ function showStats(now, ms, work, frame) {
 // PROTOTYPE (intro)
 const intro = createIntro({
   game, audio, input, calm, updateHud,
-  render(frame, sign) {
+  render(frame, sign, dt) {
     renderer.setSign(...sign);
-    renderer.render(frame.instances, frame.ranges, frame.camera, calm.checked);
+    bars.update(frame.bars, dt);
+    renderer.render(frame.instances, frame.ranges, frame.camera, calm.checked, bars);
   },
   onDone: () => { lastMood = -1; fight(1); },
 });
@@ -392,8 +397,9 @@ function tick(now) {
   // A long stall slows the game down instead of skipping ahead.
   const frame = game.frame(Math.min(ms, 50) / 1000, playing && !moveOnAt ? input.read() : IDLE, aspect, calm.checked);
   const s = status = frame.status;
+  bars.update(frame.bars, Math.min(ms, 50) / 1000);
   renderer.setSign(...signFor(s, frame.camera[19]));
-  renderer.render(frame.instances, frame.ranges, frame.camera, calm.checked);
+  renderer.render(frame.instances, frame.ranges, frame.camera, calm.checked, bars);
   audio.react(s.events, s.streak);
   if (playing) {
     updateHud(s);

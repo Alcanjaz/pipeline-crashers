@@ -27,17 +27,8 @@ layout(location=6) in vec3 iZ;
 layout(location=7) in vec3 iPos;
 layout(location=8) in vec4 iTint;
 uniform mat4 uClip;
-uniform float uTime, uCorruption, uGlitch, uFlip;
-float hash1(float n) { return fract(sin(n * 91.7) * 437.55); }
-vec3 place(vec3 p) {
-  vec3 w = iX * p.x + iY * p.y + iZ * p.z + iPos;
-  if (uGlitch > 0.0) {
-    // Errors tear sideways in slices, a few times a second.
-    float slice = floor(w.y * 7.0), beat = mod(floor(uTime * 9.0), 512.0);
-    w.x += step(0.72, hash1(slice + beat * 3.1)) * (hash1(slice * 1.7 + beat) - 0.5) * (0.25 + uCorruption * 0.55) * uGlitch;
-  }
-  return w;
-}
+uniform float uTime, uCorruption, uFlip;
+vec3 place(vec3 p) { return iX * p.x + iY * p.y + iZ * p.z + iPos; }
 // The mirror pass draws the world upside down, as wet floor shows it.
 vec4 project(vec3 w) { return uClip * vec4(w.x, w.y * uFlip, w.z, 1.0); }
 // Right for scaled parts too, as long as the axes stay perpendicular.
@@ -68,13 +59,15 @@ const solidFragBody = GLYPH + `
 in vec3 vWorld, vNormal, vColor;
 flat in float vFinish, vExtra;
 uniform vec3 uEye, uHeroPos, uHeroColor, uBlastPos, uBlastColor, uEdge;
-uniform float uCorruption, uFlicker, uRim, uChunk, uTime, uGlitch;
+uniform float uCorruption, uFlicker, uRim, uChunk, uTime, uSymbols;
 uniform vec3 uSky, uGround, uKey, uEnvTop, uEnvLeft, uEnvRight, uFog;
 uniform vec3 uLampPos[3], uLampColor[3];
 uniform float uFogDensity, uWet, uRain;
 uniform sampler2D uMirror;
 uniform vec2 uSize;
 out vec4 color;
+// An error about to strike glows amber, so white always means it was hit.
+vec3 flash() { return vExtra < 0.0 ? vec3(2.6, 0.95, 0.05) : vec3(1.6); }
 const vec3 KEY_DIR = normalize(vec3(-5.0, 11.0, 6.0));
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.98, 78.23))) * 43758.5); }
 float noise(vec2 p) {
@@ -139,7 +132,7 @@ void main() {
   #ifdef MIRROR
   if (vWorld.y < 0.0) discard;
   #endif
-  if (vFinish > 0.0) { color = vec4(fogged(mix(vColor * vFinish, vec3(1.6), uChunk > 0.5 ? 0.0 : vExtra)), 1.0); return; }
+  if (vFinish > 0.0) { color = vec4(fogged(mix(vColor * vFinish, flash(), uChunk > 0.5 ? 0.0 : abs(vExtra))), 1.0); return; }
   if (uChunk > 0.5 && vExtra > 0.0) { color = vec4(vColor * vExtra, 1.0); return; }
   vec3 n = normalize(vNormal);
   if (vFinish < -4.1) { color = vec4(fogged(logs(n)), 1.0); return; }
@@ -194,14 +187,14 @@ void main() {
   float edge = 1.0 - abs(dot(n, v));
   lit += uEdge * edge * edge * edge;
   if (uRim > 0.5) lit += vColor * 0.12;
-  if (uGlitch > 0.0) {
+  if (uSymbols > 0.0) {
     // Errors are made of text: symbols flicker across them, a few slices at a time.
     vec2 at = vWorld.xy / vec2(0.15, 0.25), cell = floor(at);
     float beat = mod(floor(uTime * 5.0), 512.0);
     float on = step(0.45, hash(vec2(cell.y, beat))) * step(0.35, hash(cell + beat * 0.7));
     lit += uEdge * 0.7 * on * glyph(hash(cell + beat) * 94.0, at, dFdx(at), dFdy(at));
   }
-  color = vec4(fogged(uChunk > 0.5 ? lit : mix(lit, vec3(1.6), vExtra)), 1.0);
+  color = vec4(fogged(uChunk > 0.5 ? lit : mix(lit, flash(), abs(vExtra))), 1.0);
 }`;
 export const solidVert = HEAD + solidVertBody;
 export const solidFrag = HEAD + solidFragBody;
@@ -301,20 +294,21 @@ export const postFrag = HEAD + GLYPH + `
 in vec2 vUv;
 uniform sampler2D uImage, uBright, uGlow;
 uniform vec2 uSize;
-uniform float uTime, uCorruption, uPulse, uCalm, uBloom;
+uniform float uTime, uCorruption, uCalm, uBloom;
+const float GLITCH = 1.85;
 out vec4 color;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.98, 78.23))) * 43758.5); }
 void main() {
   vec2 p = vUv;
   float torn = 0.0;
   float beat = mod(floor(uTime * 10.0), 1024.0), band = floor(p.y * 42.0);
-  if (uCalm < 0.5 && hash(vec2(band, beat)) > 1.0 - uCorruption * uCorruption * (0.02 + 0.22 * uPulse)) {
-    p.x += (hash(vec2(band, beat + 3.0)) - 0.5) * 0.04 * uCorruption;
+  if (uCalm < 0.5 && hash(vec2(band, beat)) > 1.0 - uCorruption * uCorruption * 0.12 * GLITCH) {
+    p.x += (hash(vec2(band, beat + 3.0)) - 0.5) * 0.07 * uCorruption * GLITCH;
     torn = 1.0;
   }
   vec2 d = p - 0.5;
   float r2 = dot(d, d);
-  vec2 split = d * r2 * (0.008 + 0.012 * uCorruption + 0.045 * uPulse);
+  vec2 split = d * r2 * (0.006 + 0.05 * uCorruption * uCorruption * GLITCH);
   vec3 c = vec3(texture(uImage, p + split).r, texture(uImage, p).g, texture(uImage, p - split).b);
   // Light from the breach runs down the picture as columns of symbols.
   vec2 at = vec2(vUv.x * uSize.x / uSize.y * 70.0, vUv.y * 42.0);
@@ -322,7 +316,7 @@ void main() {
   float column = floor(at.x);
   float drip = hash(vec2(column, mod(floor(uTime * 3.0), 1024.0)));
   float mark = glyph(hash(floor(at) + beat * 0.13) * 94.0, at, vec2(step_.x, 0.0), vec2(0.0, step_.y));
-  if (drip > 1.0 - uCorruption * 0.3) {
+  if (drip > 1.0 - uCorruption * 0.3 * GLITCH) {
     vec3 run = vec3(0.0);
     for (int i = 1; i < 7; i++) {
       float f = float(i);
@@ -334,8 +328,8 @@ void main() {
     }
     c += run * (0.12 + 1.1 * mark) * uCorruption;
   }
-  // A tear in the picture shows the text underneath.
-  if (torn > 0.5 && hash(vec2(floor(column / 5.0), band + beat)) > 0.45) c = mix(c * 0.35, vec3(1.1, 0.07, 0.1), mark);
+  // One tear in four shows the text underneath, so the fight stays readable.
+  if (torn > 0.5 && hash(vec2(band, beat + 9.0)) < 0.25 && hash(vec2(floor(column / 5.0), band + beat)) > 0.45) c = mix(c * 0.35, vec3(1.1, 0.07, 0.1), mark);
   c += texture(uGlow, p).rgb * uBloom + texture(uBright, p).rgb * uBloom * 0.15;
   c *= 1.0 - 0.9 * r2;
   // Too bright for the screen: keep the hue, and let only the hottest cores go white.

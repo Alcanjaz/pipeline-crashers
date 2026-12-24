@@ -1,6 +1,7 @@
 // Draws the frame that Blood describes: every model lives in one buffer, every frame is one
 // list of instances, and each model is a single instanced draw call.
 import * as glsl from './shaders.js';
+import { createBarLayer } from './bars.js';
 import { LOOK as look, paintGlyphs, paintSigns } from './looks.js';
 
 const VERTEX_FLOATS = 10;
@@ -95,6 +96,7 @@ export function createRenderer(canvas, models) {
     gl.vertexAttribDivisor(i, 1);
   }
   const emptyVao = gl.createVertexArray();
+  const barLayer = createBarLayer(gl, program);
 
   const sign = document.createElement('canvas');
   sign.width = 512;
@@ -182,12 +184,12 @@ export function createRenderer(canvas, models) {
     gl.uniformMatrix4fv(prog.at.uClip, false, cam.subarray(0, 16));
     gl.uniform1f(prog.at.uTime, cam[27]);
     gl.uniform1f(prog.at.uCorruption, cam[19]);
-    gl.uniform1f(prog.at.uGlitch, 0);
+    gl.uniform1f(prog.at.uSymbols, 0);
     gl.uniform1f(prog.at.uFlip, 1);
   }
 
   /** Everything solid. The floor's mirror image uses the same list, upside down. */
-  function solids(prog, cam, calm, flip) {
+  function solids(prog, cam, flip) {
     const at = prog.at;
     use(prog, cam);
     gl.uniform1f(at.uFlip, flip);
@@ -213,13 +215,13 @@ export function createRenderer(canvas, models) {
     gl.uniform3f(at.uEdge, ...[24, 25, 26].map(i => 0.35 + cam[i] * look.heroEdge));
     draw(LIN_BODY, LOOKER_GEM);
     gl.uniform1f(at.uRim, 0);
-    gl.uniform1f(at.uGlitch, calm ? 0.35 : 1);
+    gl.uniform1f(at.uSymbols, 1);
     gl.uniform3fv(at.uEdge, ERROR_EDGE);
     draw(MITE, SMELL - 1);
     gl.uniform3fv(at.uEdge, SMELL_EDGE);
     draw(SMELL);
     gl.uniform3fv(at.uEdge, NO_EDGE);
-    gl.uniform1f(at.uGlitch, 0);
+    gl.uniform1f(at.uSymbols, 0);
     gl.uniform1f(at.uChunk, 1);
     draw(CHUNK);
     gl.uniform1f(at.uChunk, 0);
@@ -239,13 +241,13 @@ export function createRenderer(canvas, models) {
     draw(SCREEN);
   }
 
-  function mirrorPass(cam, calm) {
+  function mirrorPass(cam) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, size.floor.fb);
     gl.viewport(0, 0, size.floor.w, size.floor.h);
     gl.clearColor(...look.fog, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.cullFace(gl.FRONT);
-    solids(mirror, cam, calm, -1);
+    solids(mirror, cam, -1);
     gl.cullFace(gl.BACK);
     gl.disable(gl.CULL_FACE);
     use(flat, cam);
@@ -301,7 +303,7 @@ export function createRenderer(canvas, models) {
   }
 
   /** `cam` is the camera array described in src/scene.blood. */
-  function render(instances, frameRanges, cam, calm) {
+  function render(instances, frameRanges, cam, calm, bars) {
     if (gl.isContextLost() || !size) return;
     ranges = frameRanges;
     calls = 0;
@@ -321,7 +323,7 @@ export function createRenderer(canvas, models) {
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
     gl.disable(gl.BLEND);
-    mirrorPass(cam, calm);
+    mirrorPass(cam);
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D, size.floor.tex);
     gl.activeTexture(gl.TEXTURE0);
@@ -330,7 +332,7 @@ export function createRenderer(canvas, models) {
     gl.viewport(0, 0, size.w, size.h);
     gl.clearColor(...look.fog, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    solids(solid, cam, calm, 1);
+    solids(solid, cam, 1);
 
     use(flat, cam);
     gl.uniform1f(flat.at.uSoft, 0);
@@ -378,11 +380,13 @@ export function createRenderer(canvas, models) {
     gl.uniform2f(post.at.uSize, size.w, size.h);
     gl.uniform1f(post.at.uTime, cam[27]);
     gl.uniform1f(post.at.uCorruption, cam[19] * (calm ? 0.3 : 1));
-    gl.uniform1f(post.at.uPulse, cam[23]);
     gl.uniform1f(post.at.uCalm, calm ? 1 : 0);
     gl.uniform1f(post.at.uBloom, look.bloom);
     gl.uniform1i(post.at.uGlyphs, 5);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // Drawn after the glitch pass, so the bars are never torn.
+    barLayer.draw(bars, cam, size.w, size.h);
+    calls++;
   }
 
   return { gl, format, resize, render, setSign, get calls() { return calls; } };

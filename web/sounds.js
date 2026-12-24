@@ -102,9 +102,30 @@ const EFFECTS = {
   smash3: () => level(shatter(0.4, 0.9, 58), 0.6),
   bigSmash: () => level(shatter(0.7, 0.6, 77), 0.85),
   shot: () => {
-    const noise = rng(91), f = filter(0.7), body = tone();
-    const out = make(0.62, t => drive(2.6 * (f(noise(), 260 + 7500 * fall(t, 0.05)).low * fall(t, 0.1) + body(42 + 130 * fall(t, 0.03)) * fall(t, 0.12))));
-    return level(add(out, metal(0.06, [2300, 3900]), 0.4, 0.1), 0.85);
+    // A clean, heavy hit, which then sticks and breaks up like a corrupted recording.
+    const noise = rng(91), pick = rng(97), f = filter(0.8), body = tone(), sub = tone();
+    const hit = make(0.95, t => {
+      const crack = f(noise(), 380 + 11000 * fall(t, 0.035)).low * fall(t, 0.06);
+      const boom = body(34 + 210 * fall(t, 0.028)) * fall(t, 0.16) + 0.6 * sub(46) * fall(t, 0.2);
+      return drive(3.4 * (1.5 * crack + boom + 0.5 * growl(1.6 * boom) * fall(t, 0.14)));
+    });
+    // The same beat the symbols jump at on screen (`put_symbols` in src/scene.blood).
+    const BEAT = 1 / 22;
+    const beats = Array.from({ length: 21 }, (_, b) => ({ stuck: b < 6 ? b % 3 !== 0 : pick() > 0.1, hz: 260 * 2 ** (Math.abs(pick()) * 3.6), chirps: b > 0 && pick() > -0.45 }));
+    const data = tone(square);
+    let held = 0;
+    const out = make(0.95, (t, i) => {
+      const b = Math.floor(t / BEAT), into = t - b * BEAT, { stuck, hz, chirps } = beats[b];
+      // Stuck beats play the first moment of the hit again, quieter each time.
+      const x = stuck ? hit[Math.floor(into * RATE)] * 1.1 * fall(t, 0.32) : hit[i];
+      const chirp = data(hz * (into < BEAT / 2 ? 1 : 1.5)) * (chirps ? 0.38 * fall(t, 0.42) : 0);
+      // Fewer and rougher samples as it goes on.
+      if (i % (1 + Math.min(11, b * 2)) === 0) held = Math.round(drive(1.3 * (x + chirp)) * 16) / 16;
+      return held;
+    });
+    // The pump: back, then forward.
+    add(out, metal(0.07, [1500, 2300, 3900]), 0.4, 0.16);
+    return level(add(out, metal(0.08, [1150, 2050, 3300]), 0.51, 0.2), 1);
   },
   jump: () => level(whoosh(0.5, 240, 2600, 101, 1.1), 0.5),
   slam: () => {
