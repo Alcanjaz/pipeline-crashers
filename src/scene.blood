@@ -3,7 +3,7 @@
 namespace pipe.scene
 
 pub const FLOATS_PER_INSTANCE: u64 = 16
-pub const MAX_INSTANCES: u64 = 3200
+pub const MAX_INSTANCES: u64 = 4400
 pub const CAMERA_FLOATS: u64 = 36
 
 priv const QUARTER: f32 = 1.570_796_4
@@ -13,6 +13,9 @@ priv const HAZE_COLS: u64 = 62
 priv const HAZE_ROWS: u64 = 27
 priv const RAIN: u32 = 270
 priv const BREACH_RAIN: u32 = 160
+
+/// What the runner has been saying to nobody.
+priv const LOG: str = "[03:12:07] runner 01: signal lost   [03:12:09] runner 02: signal lost   [03:12:44] runner 03: do not merge it   [03:12:45] runner 03: signal lost   [03:13:00] slop detected upstream   reviewed by: nobody   approved by: everybody   last green build: 2191 days ago   humans online: 0   $ whoami   runner 04   $ exit   permission denied   "
 
 pub struct Scene {
     lists: Vec<Vec<f32>>
@@ -59,6 +62,9 @@ pub fn Scene.build(mut s: Scene, g: pipe.sim.Game, dt: f32, aspect: f32, calm: b
     s.aim_camera(g, dt, aspect, calm)
     s.put(.Room, math.Mat4.IDENTITY, white(), 0.0)
     s.put(.Screen, turned(-0.35, 3.05, pipe.room.WALL_Z + 0.42, 0.1, 0.0, 0.0).mul(scaled(2.24, 1.31, 1.0)), white(), 0.0)
+    s.put_signs(g)
+    s.put_traffic(g)
+    s.put_words(g)
     s.put_deploy_light(g)
     s.put_haze(g)
     s.put_rain(g)
@@ -105,6 +111,106 @@ priv fn Scene.aim_camera(mut s: Scene, g: pipe.sim.Game, dt: f32, aspect: f32, c
     s.camera = cells
 }
 
+/// Neon signs. The extra value is the sign's place in the picture made by `web/looks.js`.
+priv fn Scene.put_signs(mut s: Scene, g: pipe.sim.Game) {
+    let wall = pipe.room.WALL_Z
+    // One tube on the blink.
+    let bad = if std.f32.fract(g.now * 0.31) > 0.93 && std.f32.fract(g.now * 9.0) > 0.5 { 0.25 } else { 1.0 }
+    s.sign(-8.5, 3.5, wall + 0.1, 2.5, 1.25, 1.0, 1.0)
+    s.sign(-10.1, 2.4, wall + 0.1, 0.5, 4.0, 5.0, bad)
+    s.sign(7.8, 2.5, wall + 0.1, 0.52, 4.16, 6.0, 1.0)
+    s.sign(9.3, 0.9, -7.7, 3.4, 1.7, 2.0, bad)
+    s.sign(0.9, 1.0, -7.6, 3.2, 1.6, 4.0, 1.0)
+    s.sign(-13.2, 0.6, -7.6, 3.2, 1.6, 3.0, 1.0)
+    s.sign(12.9, 1.2, -7.6, 0.7, 5.6, 7.0, 1.0)
+    s.sign(-5.6, -0.4, -7.6, 0.7, 5.6, 8.0, 1.0)
+}
+
+priv fn Scene.sign(mut s: Scene, x: f32, y: f32, z: f32, w: f32, h: f32, id: f32, gain: f32) {
+    s.put(.Screen, at(x, y, z).mul(scaled(w, h, 1.0)), pipe.fx.Tint { r: gain, g: gain, b: gain }, id)
+}
+
+/// One terminal symbol. The page draws extra values from 100 up as characters.
+priv fn Scene.glyph(mut s: Scene, place: math.Mat4, size: f32, code: u32, c: pipe.fx.Tint) {
+    if code > 32 && code < 127 { s.put(.Screen, place.mul(scaled(size * 0.6, size, 1.0)), c, 68.0 + code.to_f32()) }
+}
+
+/// A line of terminal text, written along the X axis of `place`.
+priv fn Scene.write(mut s: Scene, place: math.Mat4, size: f32, text: str, shown: f32, c: pipe.fx.Tint) {
+    for i in 0..text.len() {
+        if i.to_f32() < shown { s.glyph(place.mul(at(i.to_f32() * size * 0.62, 0.0, 0.0)), size, text.byte(i).to_u32(), c) }
+    }
+}
+
+/// A symbol picked by chance, changing a few times a second.
+priv fn Scene.junk(s: Scene, g: pipe.sim.Game, i: u64, pace: f32) -> u32 {
+    let beat = std.f32.floor(g.now * pace + s.noise[i % 1600] * 20.0)
+    33 + std.f32.floor(std.f32.fract(s.noise[(i * 7 + 13) % 1600] * 31.0 + beat * 0.618_034) * 93.0).to_u32()
+}
+
+/// Text in the scene: what this place is, and what happened to it.
+priv fn Scene.put_words(mut s: Scene, g: pipe.sim.Game) {
+    let wall = pipe.room.WALL_Z
+    let red = pipe.fx.Tint.hex(0xe0202c, 1.0)
+    let bone = pipe.fx.Tint.hex(0xffc9ae, 0.85)
+    // The log running along the roof edge. It goes dark behind the two gates.
+    let along = g.now * 3.2
+    let first = std.f32.floor(along).to_u64()
+    for i in 0..94u64 {
+        let x = -14.0 + (i.to_f32() - std.f32.fract(along)) * 0.3
+        if std.f32.abs(x - pipe.room.BREACH_X) > 2.05 && std.f32.abs(x - pipe.room.DEPLOY_X) > 2.05 {
+            s.glyph(at(x, 0.83, wall + 0.03), 0.44, LOG.byte((first + i) % LOG.len()).to_u32(), red)
+        }
+    }
+    // Names over the gates.
+    s.write(at(pipe.room.DEPLOY_X - 0.78, 4.25, wall + 0.45), 0.5, "DEPLOY", 9.0, bone)
+    if g.phase is .Cleared { s.write(at(pipe.room.DEPLOY_X - 0.78, 1.1, wall + 0.2), 0.3, "exit 0", 9.0, pipe.fx.Tint.hex(0x2dff8f, 1.2)) }
+    else { s.write(at(pipe.room.DEPLOY_X - 0.78, 1.1, wall + 0.2), 0.3, "exit 1", 9.0, red) }
+    let name = "/dev/null"
+    for i in 0..name.len() {
+        // The breach keeps losing letters of its own name.
+        let slip = std.f32.fract(s.noise[i + 50] + std.f32.floor(g.now * 6.0) * 0.377) < 0.08 + g.corruption * 0.22
+        let code = if slip { s.junk(g, i, 9.0) } else { name.byte(i).to_u32() }
+        s.glyph(at(pipe.room.BREACH_X - 1.24 + i.to_f32() * 0.31, 4.25, wall + 0.45), 0.5, code, pipe.fx.Tint.hex(0xff1626, 1.8))
+    }
+    // Worn paint on the roof.
+    let paint = pipe.fx.Tint.hex(0x9a6a5c, 0.42)
+    let floor = math.Mat4.from_rotation_x(-QUARTER)
+    s.write(at(-6.4, 0.03, 3.1).mul(floor), 0.8, "RUNNER 04", 99.0, paint)
+    s.write(at(1.9, 0.03, 2.2).mul(floor), 0.42, "$ git blame", 99.0, paint)
+    s.write(at(1.9, 0.03, 2.75).mul(floor), 0.42, "> no humans found", 99.0, paint)
+    s.write(at(-9.6, 0.03, -1.6).mul(floor), 0.42, "lint > types > lookup > deploy", 99.0, paint)
+    // Each error types out its name as it climbs in.
+    for f in g.foes {
+        if f.age < 1.3 {
+            let label = match f.kind { .Mite => "typo", .Bug => "NaN", .Block => "TS2322", .Smell => "TODO" }
+            let c = if f.kind is .Smell { pipe.fx.Tint.hex(0xb6ff3a, 1.0) } else { pipe.fx.Tint.hex(0xff5560, 1.5) }
+            let half = label.len().to_f32() * 0.12
+            s.write(turned(f.x - half, f.y + 2.0 * f.kind.size() + 0.3, f.z, -0.45, 0.0, 0.0), 0.4, label, f.age * 14.0, c)
+        }
+    }
+}
+
+/// Light on the move: flying cars and rain.
+priv fn Scene.put_traffic(mut s: Scene, g: pipe.sim.Game) {
+    for i in 0..44u64 {
+        let away = i % 2 == 0
+        let q = std.f32.fract(s.noise[i] + g.now * (0.035 + s.noise[i + 60] * 0.02))
+        let x = (if away { q } else { 1.0 - q }) * 56.0 - 28.0
+        let far = i % 4 > 1
+        let c = if away { pipe.fx.Tint.hex(0xffb48c, 1.1) } else { pipe.fx.Tint.hex(0xb80f1a, 1.2) }
+        let y = (if far { -7.0 } else { -2.6 }) + (if away { 0.0 } else { 0.7 }) + s.noise[i + 120] * 0.4
+        s.put(.Streak, at(x, y, if far { -23.0 } else { -13.2 }).mul(scaled(0.55, 0.07, 0.1)), c, 0.0)
+    }
+    let drop = pipe.fx.Tint.hex(0xc49a98, 0.3)
+    for i in 0..230u64 {
+        let q = std.f32.fract(s.noise[i + 300] + g.now * (1.5 + s.noise[i + 600] * 0.6))
+        let x = s.eye_x + (s.noise[i + 900] - 0.5) * 26.0
+        let y = 8.0 - q * 8.0
+        s.put(.Streak, turned(x + y * 0.06, y, s.noise[i + 1200] * 10.0 - 4.5, 0.0, 0.0, -0.06).mul(scaled(0.014, 0.55, 0.014)), drop, 0.0)
+    }
+}
+
 /// The tick over the Deploy door: red until the build is clean.
 priv fn Scene.put_deploy_light(mut s: Scene, g: pipe.sim.Game) {
     let c = if g.phase is .Cleared { pipe.fx.Tint.hex(0x2dff8f, 1.7) } else { pipe.fx.Tint.hex(0xff2a3c, 0.9) }
@@ -134,6 +240,9 @@ priv fn Scene.put_haze(mut s: Scene, g: pipe.sim.Game) {
                     y += std.f32.exp(q * q * -2.2) * (1.0 - r.age / 0.6) * 0.8 * r.force * (0.4 + n)
                 }
                 let shade = if n > 0.965 { shades[3] } else if n > 0.8 { shades[2] } else if n > 0.35 { shades[1] } else { shades[0] }
+                if n > 0.955 && a > 0.4 {
+                    s.glyph(turned(x, y + 0.16, z, -0.45, 0.0, 0.0), 0.36, s.junk(g, col * HAZE_ROWS + row, 3.0), pipe.fx.Tint.hex(0xff2a3c, 1.5))
+                }
                 s.put(.Cube, at(x, y * 0.5 - 0.004, z).mul(scaled(0.25, y, 0.28)), shade, 0.0)
             }
         }
@@ -154,14 +263,21 @@ priv fn Scene.put_rain(mut s: Scene, g: pipe.sim.Game) {
             if a < g.corruption * 1.6 {
                 let fall = std.f32.fract(g.now * (0.35 + q * 0.9) + b * 4.0)
                 let x = pipe.room.BREACH_X + (q - 0.5) * 3.0
-                s.put(.Streak, at(x, std.f32.max(3.6 - fall * 3.6, length), pipe.room.WALL_Z + 0.2 + b * b * 2.2).mul(scaled(0.035, length, 0.035)), shade, 0.0)
+                // Most of it falls as symbols.
+                if i % 4 != 0 {
+                    s.glyph(turned(x, std.f32.max(3.6 - fall * 3.6, 0.15), pipe.room.WALL_Z + 0.2 + b * b * 2.2, -0.3, 0.0, 0.0), 0.2 + q * 0.16, s.junk(g, i.to_u64() + 200, 5.0), shade)
+                } else { s.put(.Streak, at(x, std.f32.max(3.6 - fall * 3.6, length), pipe.room.WALL_Z + 0.2 + b * b * 2.2).mul(scaled(0.035, length, 0.035)), shade, 0.0) }
             }
         } else if g.foes.len() > 0 {
             let f: pipe.sim.Foe = g.foes[i.to_u64() % g.foes.len()]
             let size = f.kind.size()
             let fall = std.f32.fract(g.now * (0.8 + q) + a * 3.0)
             let y = f.y + 1.9 * size - fall * 1.6
-            s.put(.Streak, at(f.x + (a - 0.5) * 1.3 * size, std.f32.max(y, length * 0.6), f.z + (b - 0.5) * size).mul(scaled(0.035, length, 0.035)), shade, 0.0)
+            let px = f.x + (a - 0.5) * 1.3 * size
+            let pz = f.z + (b - 0.5) * size
+            if i % 3 != 0 {
+                s.glyph(turned(px, std.f32.max(y, 0.15), pz + 0.4 * size, -0.45, 0.0, 0.0), 0.16 + q * 0.12, s.junk(g, i.to_u64() + 700, 6.0), shade)
+            } else { s.put(.Streak, at(f.x + (a - 0.5) * 1.3 * size, std.f32.max(y, length * 0.6), f.z + (b - 0.5) * size).mul(scaled(0.035, length, 0.035)), shade, 0.0) }
         }
     }
 }
@@ -309,11 +425,10 @@ priv fn Scene.put_effects(mut s: Scene, g: pipe.sim.Game) {
 
 priv fn dimmed(c: pipe.fx.Tint, k: f32) -> pipe.fx.Tint { pipe.fx.Tint { r: c.r * k, g: c.g * k, b: c.b * k } }
 
-/// Lights smeared on a wet floor. Much cheaper than drawing the room twice.
+/// Light spilled on the floor. The mirror image itself is drawn by `web/render.js`.
 priv fn Scene.put_reflections(mut s: Scene, g: pipe.sim.Game) {
-    let breach = 0.12 + g.corruption * 0.42
+    let breach = 0.05 + g.corruption * 0.24
     s.on_floor(.Pool, pipe.room.BREACH_X, 0.06, -0.9, 4.6, 8.0, pipe.fx.Tint.hex(0xff0f20, breach), 0.0)
     s.put(.Pool, at(pipe.room.BREACH_X, 1.9, pipe.room.WALL_Z + 0.9).mul(scaled(7.0, 6.0, 1.0)), pipe.fx.Tint.hex(0xff0f20, breach * 0.55), 0.0)
-    for i in 0..9u32 { s.on_floor(.Pool, i.to_f32() * 3.2 - 12.8, 0.058, -1.6, 1.5, 6.5, pipe.fx.Tint.hex(0xff2230, 0.16), 0.0) }
     if !(g.phase is .Ready) && g.stage.hero { s.on_floor(.Pool, g.player.x, 0.065, g.player.z + 0.5, 3.2, 2.4, pipe.fx.Tint.hex(g.player.hero.color(), 0.22), 0.0) }
 }
