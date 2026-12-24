@@ -63,7 +63,13 @@ pub struct Foe {
     yaw: f32 = 0.0, age: f32 = 0.0, flash: f32 = 0.0
     /// Seconds into the wind-up before it strikes, or zero when it is only chasing.
     windup: f32 = 0.0, rest: f32 = 1.0
+    /// Who it is on the health bars, its full health, and how white it flashes.
+    id: u32 = 0, full: f32 = 0.0, flash_power: f32 = 1.0
 }
+
+/// One landed hit, for the damage numbers.
+@derive(Copy)
+pub struct Hit { id: u32, x: f32, y: f32, z: f32, amount: f32, factor: f32, killed: bool, again: bool, hero: Hero }
 
 pub const WINDUP: f32 = 0.55
 pub const STRIKE_REACH: f32 = 1.75
@@ -110,6 +116,7 @@ pub struct Game {
     wave: u32 = 1
     player: Player
     foes: Vec<Foe>
+    hits: Vec<Hit>, next_id: u32 = 0
     fx: pipe.fx.Fx
     rng: pipe.rng.Rng
     /// Errors sent and smashed in this wave, and smashed in the whole run.
@@ -155,7 +162,7 @@ pub const EVENT_FINISHER: u32 = 65536
 
 pub fn Game.new(seed: u32) -> Game {
     Game {
-        player: Player {}, foes: [], fx: pipe.fx.Fx.new(seed ^ 0x5bd1_e995)
+        player: Player {}, foes: [], hits: [], fx: pipe.fx.Fx.new(seed ^ 0x5bd1_e995)
         rng: pipe.rng.Rng.new(seed), held: Input {}, stage: Stage {}
     }
 }
@@ -179,7 +186,8 @@ pub fn Game.send(mut g: Game, kind: u32, x: f32, y: f32, z: f32, vx: f32, vy: f3
     let k: Kind = match kind { 0 => .Mite, 1 => .Bug, 2 => .Block, _ => .Smell }
     if g.foes.len() >= 24 { return }
     if strikes { g.events |= EVENT_ALERT }
-    g.foes.push(Foe { kind: k, hp: k.health(), x, y, z, vx, vy, vz, windup: if strikes { 0.001 } else { 0.0 } })
+    g.next_id += 1
+    g.foes.push(Foe { kind: k, hp: k.health(), full: k.health(), id: g.next_id, x, y, z, vx, vy, vz, windup: if strikes { 0.001 } else { 0.0 } })
 }
 
 /// Starts a fresh run.
@@ -334,8 +342,8 @@ priv fn Game.corruption_goal(g: Game) -> f32 {
         .Cleared => 0.0,
         .TimedOut => 1.0,
         .Playing => {
-            let left = g.errors_left().to_f32() / wave_errors(g.wave).to_f32()
-            0.08 + left * 0.5 + (1.0 - g.clock / WAVE_SECONDS) * 0.42
+            let crowd = std.f32.min(1.0, g.foes.len().to_f32() / 12.0)
+            0.05 + crowd * 0.45 + (1.0 - g.clock / WAVE_SECONDS) * 0.5
         },
     }
 }
@@ -353,8 +361,10 @@ priv fn Game.spawn(mut g: Game, dt: f32) {
     let kind: Kind = if g.wave == 1 && g.spawned < 12 { if roll < 0.6 { .Mite } else { .Bug } }
         else if roll < 0.27 { .Mite } else if roll < 0.56 { .Bug } else if roll < 0.78 { .Block } else { .Smell }
     g.spawned += 1
+    g.next_id += 1
+    let full = kind.health() * wave_toughness(g.wave)
     g.foes.push(Foe {
-        kind, hp: kind.health() * wave_toughness(g.wave)
+        kind, hp: full, full, id: g.next_id
         x: pipe.room.BREACH_X + g.rng.range(-0.7, 0.7), y: g.rng.range(0.2, 1.2), z: -3.4
         vx: g.rng.range(-6.0, 5.0), vy: g.rng.range(2.0, 5.0), vz: g.rng.range(4.0, 8.0)
         rest: g.rng.range(0.6, 1.6)
@@ -443,17 +453,21 @@ priv fn Game.hurt_player(mut g: Game, ux: f32, uz: f32) {
     g.events |= EVENT_HURT
     let at = math.Vec3.new(g.player.x, 1.0, g.player.z)
     g.fx.impact(at, 1.4, pipe.fx.Tint.hex(0xffffff, 0.8))
-    g.fx.chip(at, math.Vec2.new(ux, uz), pipe.fx.Tint.hex(g.player.hero.color(), 1.7))
+    g.fx.chip(at, math.Vec2.new(ux, uz), pipe.fx.Tint.hex(g.player.hero.color(), 1.7), 1.0)
 }
 
 /// Hits one enemy. `ux, uz` is the way it is thrown.
 priv fn Game.strike(mut g: Game, i: u64, power: f32, ux: f32, uz: f32, force: f32, lift: f32) {
     let f: Foe = g.foes[i]
     if f.hp <= 0.0 || f.age < 0.15 { return }
-    f.hp -= power * damage_factor(g.player.hero, f.kind) * g.damage_scale()
+    let factor = damage_factor(g.player.hero, f.kind)
+    let amount = power * factor * g.damage_scale()
+    let weak = factor < 0.5
+    f.hp -= amount
     // One blast is one hit on each error, however long it burns.
     if !(g.player.act is .Beam && g.player.beat > 1) { g.count_hit() }
-    f.flash = 0.08
+    f.flash = 0.1
+    f.flash_power = if weak { 0.3 } else { 1.0 }
     f.windup = 0.0
     f.rest = std.f32.max(f.rest, 0.3)
     f.vx += ux * force
@@ -461,6 +475,12 @@ priv fn Game.strike(mut g: Game, i: u64, power: f32, ux: f32, uz: f32, force: f3
     f.vy = std.f32.max(f.vy, lift)
     g.foes[i] = f
     let at = math.Vec3.new(f.x, f.y + 0.6 * f.kind.size(), f.z)
+    if g.hits.len() < 64 {
+        g.hits.push(Hit {
+            id: f.id, x: f.x, y: f.y + 1.5 * f.kind.size(), z: f.z, amount, factor, killed: f.hp <= 0.0
+            again: g.player.act is .Beam && g.player.beat > 1, hero: g.player.hero
+        })
+    }
     if f.hp <= 0.0 {
         g.smashed += 1
         g.total_smashed += 1
@@ -468,7 +488,7 @@ priv fn Game.strike(mut g: Game, i: u64, power: f32, ux: f32, uz: f32, force: f3
         g.fx.shatter(at, math.Vec2.new(ux, uz), force, f.kind.size(), f.kind is .Smell)
     } else {
         g.events |= EVENT_CHIP
-        g.fx.chip(at, math.Vec2.new(ux, uz), pipe.fx.Tint.hex(g.player.hero.color(), 1.7)) }
+        g.fx.chip(at, math.Vec2.new(ux, uz), pipe.fx.Tint.hex(g.player.hero.color(), 1.7), if weak { 0.45 } else if factor > 1.4 { 1.5 } else { 1.0 }) }
 }
 
 priv fn Game.clear_smashed(mut g: Game) { g.foes.retain { f => f.hp > 0.0 } }
@@ -724,42 +744,106 @@ priv fn Game.step_dash(mut g: Game) {
     if p.t > DASH_SECONDS + 0.04 { g.begin(.Run) }
 }
 
+/// How big the shotgun blast looks, and how hard it throws errors, the hero and the camera.
+priv const BLAST_SIZE: f32 = 1.25
+priv const KNOCKBACK: f32 = 1.25
+/// The intro films the shotgun up close, and its errors have to stay in the picture.
+priv const STAGE_BLAST: f32 = 0.7
+priv const STAGE_KNOCKBACK: f32 = 0.55
+
 priv fn Game.step_shoot(mut g: Game) {
     if g.player.beat == 0 {
         g.player.beat = 1
         g.spend_charge()
+        let knock = if g.stage.on { STAGE_KNOCKBACK } else { KNOCKBACK }
         let p = g.player
         let (ux, uz) = std.f32.sin_cos(p.aim)
-        g.player.recoil = 1.0
+        g.player.recoil = 1.5
         g.events |= EVENT_SHOT
-        g.player.vx -= ux * 6.0
-        g.player.vz -= uz * 6.0
-        let mx = p.x + ux * 2.3
-        let mz = p.z + uz * 2.3
-        let ice = pipe.fx.Tint.hex(0x8fe9ff, 1.8)
-        let brass = pipe.fx.Tint.hex(0xffd27a, 1.8)
-        g.fx.flash(pipe.fx.Flash {
-            model: .Cone, place: at_yaw(mx, 1.5, mz, p.aim), size: math.Vec3.new(3.6, 3.6, 3.6)
-            grow: 1.5, spin: 0.0, life: 0.13, span: 0.13, tint: pipe.fx.Tint.hex(0x9fe8ff, 1.1)
-        })
-        for i in 0..16u32 {
-            let a = p.aim + g.rng.range(-0.5, 0.5)
-            let v = g.rng.range(12.0, 24.0)
-            let (sa, ca) = std.f32.sin_cos(a)
-            let life = g.rng.range(0.12, 0.24)
-            g.fx.spark(pipe.fx.Spark {
-                pos: math.Vec3.new(mx, 1.4, mz), vel: math.Vec3.new(sa * v, g.rng.range(-1.0, 3.0), ca * v)
-                life, span: life, stretch: 0.06, fall: 4.0, tint: if i % 3 == 0 { brass } else { ice }
-            })
-        }
+        g.player.vx -= ux * 11.0 * knock
+        g.player.vz -= uz * 11.0 * knock
+        g.shot_blast(p.x + ux * 1.9, p.z + uz * 1.9, p.aim, if g.stage.on { STAGE_BLAST } else { BLAST_SIZE }, knock)
         g.fx.chunk(pipe.fx.Chunk {
             pos: math.Vec3.new(p.x, 1.5, p.z), vel: math.Vec3.new(g.rng.range(-1.0, 1.0), 6.0, 2.5)
             size: math.Vec3.new(0.1, 0.1, 0.24), spin_x: 12.0, spin_y: 7.0, life: 1.4, tint: pipe.fx.Tint.hex(0xd8a62a, 1.0), glow: 0.0
         })
-        g.fx.impact(math.Vec3.new(mx, 1.2, mz), 0.65, pipe.fx.Tint.hex(0x6fe0ff, 1.0))
-        g.sweep(5.4, 0.55, 3.0, 10.0, 3.0)
+        g.sweep(5.4, 0.55, 3.0, 18.0 * knock, 3.0 + 2.5 * knock)
     }
     if g.player.t >= 0.32 { g.begin(.Run) }
+}
+
+/// The shotgun going off at the muzzle: fire, pellets, embers, smoke and burnt floor.
+/// `k` scales how big it looks. It never changes what is hit.
+priv fn Game.shot_blast(mut g: Game, mx: f32, mz: f32, aim: f32, k: f32, knock: f32) {
+    let (ux, uz) = std.f32.sin_cos(aim)
+    let y: f32 = 1.45
+    let muzzle = math.Vec3.new(mx, y, mz)
+    // A hard, spiky flash: one long tongue and shorter ones around it.
+    g.fx.flash(pipe.fx.Flash {
+        model: .Cone, place: at_yaw(mx, y, mz, aim), size: math.Vec3.new(3.4 * k, 3.4 * k, 5.2 * k)
+        grow: 1.25, spin: 0.0, life: 0.13, span: 0.13, tint: pipe.fx.Tint.hex(0xffc46a, 2.6)
+    })
+    for i in 0..7u32 {
+        let side = (i.to_f32() - 3.0) * 0.36 + g.rng.range(-0.1, 0.1)
+        let long = k * g.rng.range(2.0, 3.6) * (1.0 - std.f32.abs(side) * 0.3)
+        g.fx.flash(pipe.fx.Flash {
+            model: .Cone, place: pipe.mesh.at(mx, y, mz).mul(math.Mat4.from_rotation_y(aim + side)).mul(math.Mat4.from_rotation_x(g.rng.range(-0.5, 0.25)))
+            size: math.Vec3.new(0.8 * k, 0.8 * k, long), grow: 1.5, spin: 0.0, life: 0.1, span: 0.1, tint: pipe.fx.Tint.hex(0xfff0c8, 3.0)
+        })
+    }
+    // Pellets, as far as the shot reaches.
+    for i in 0..9u32 {
+        let a = aim + (i.to_f32() - 4.0) * 0.125 + g.rng.range(-0.04, 0.04)
+        let tint = if i % 3 == 0 { pipe.fx.Tint.hex(0x7fe6ff, 1.6) } else { pipe.fx.Tint.hex(0xffd9a0, 1.5) }
+        g.fx.flash(pipe.fx.Flash {
+            model: .Rod, place: pipe.mesh.at(mx, y, mz).mul(math.Mat4.from_rotation_y(a)).mul(math.Mat4.from_rotation_x(g.rng.range(-0.04, 0.2)))
+            size: math.Vec3.new(0.055, 0.055, g.rng.range(3.4, 4.6)), grow: 0.1, spin: 0.0, life: 0.17, span: 0.17, tint
+        })
+    }
+    // The fireball rolls forward and swells, then turns to smoke.
+    for i in 0..9u32 {
+        let a = aim + g.rng.range(-0.45, 0.45)
+        let (sa, ca) = std.f32.sin_cos(a)
+        let v = g.rng.range(3.0, 17.0) * k
+        let life = g.rng.range(0.16, 0.34)
+        g.fx.puff(pipe.fx.Puff {
+            pos: muzzle, vel: math.Vec3.new(sa * v, g.rng.range(-0.5, 3.0), ca * v)
+            size: k * g.rng.range(1.3, 2.2), grow: 1.9, life, span: life, smoke: false
+            tint: if i < 3 { pipe.fx.Tint.hex(0xffe2a0, 2.2) } else if i < 6 { pipe.fx.Tint.hex(0xff8a24, 2.4) } else { pipe.fx.Tint.hex(0xff4410, 2.2) }
+        })
+    }
+    for _ in 0..10u32 {
+        let (sa, ca) = std.f32.sin_cos(aim + g.rng.range(-0.6, 0.6))
+        let v = g.rng.range(2.0, 14.0) * k
+        let life = g.rng.range(0.5, 1.0)
+        g.fx.puff(pipe.fx.Puff {
+            pos: muzzle, vel: math.Vec3.new(sa * v, g.rng.range(0.0, 2.5), ca * v)
+            size: k * g.rng.range(0.9, 1.5), grow: 2.2, life, span: life, smoke: true, tint: pipe.fx.Tint.hex(0x4a3a3c, 1.0)
+        })
+    }
+    for i in 0..34u32 {
+        let (sa, ca) = std.f32.sin_cos(aim + g.rng.range(-0.62, 0.62))
+        let v = g.rng.range(10.0, 32.0)
+        let life = g.rng.range(0.15, 0.42)
+        g.fx.spark(pipe.fx.Spark {
+            pos: muzzle, vel: math.Vec3.new(sa * v, g.rng.range(-2.0, 7.0), ca * v), life, span: life, stretch: 0.055, fall: 14.0
+            tint: if i % 4 == 0 { pipe.fx.Tint.hex(0x8fe9ff, 2.0) } else { pipe.fx.Tint.hex(0xffb347, 2.2) }
+        })
+    }
+    // Burning bits that bounce and settle with the rest of the wreckage.
+    for i in 0..12u32 {
+        let (sa, ca) = std.f32.sin_cos(aim + g.rng.range(-0.7, 0.7))
+        let v = g.rng.range(4.0, 13.0)
+        g.fx.chunk(pipe.fx.Chunk {
+            pos: math.Vec3.new(mx + ux * 0.8, 0.6, mz + uz * 0.8), vel: math.Vec3.new(sa * v, g.rng.range(2.0, 7.0), ca * v)
+            size: math.Vec3.splat(g.rng.range(0.05, 0.15)), spin_x: 11.0, spin_y: -9.0, life: g.rng.range(0.4, 1.1)
+            tint: if i % 2 == 0 { pipe.fx.Tint.hex(0xff7a1c, 1.0) } else { pipe.fx.Tint.hex(0x2a1a18, 1.0) }, glow: if i % 2 == 0 { 2.0 } else { 0.0 }
+        })
+    }
+    g.fx.scorch(pipe.fx.Scorch { x: mx + ux * 1.7 * k, z: mz + uz * 1.7 * k, yaw: aim, size: k, life: 1.0 })
+    g.fx.shockwave(mx, mz, 2.6 * k, pipe.fx.Tint.hex(0xffb060, 1.3))
+    g.fx.impact(math.Vec3.new(mx + ux, 1.2, mz + uz), 1.15 * k, pipe.fx.Tint.hex(0xff9a40, 1.5))
+    g.fx.kick = math.Vec2.new(ux * -0.9 * knock, uz * -0.9 * knock)
 }
 
 priv const JUMP_SECONDS: f32 = 0.55
@@ -856,7 +940,6 @@ priv fn Game.step_blink(mut g: Game) {
         }
         g.player.x = p.to_x
         g.player.z = p.to_z
-        g.fx.pulse = 0.6
     }
     if p.t > 0.2 { g.begin(.Run) }
 }

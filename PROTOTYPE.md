@@ -127,3 +127,86 @@ Exact camera positions, hero marks and error marks are in `SHOTS` in `web/intro.
 - Remove the white Replay and Calm bar.
 - Watch the framing of shots 5 to 14 in the new look. They were framed for the old room.
 - Not checked: it has not been tried on a real phone. Shots 1 to 4 were framed by calculation at 812 × 375 and 1280 × 640.
+
+# Prototype: hit feel
+
+## The question
+
+How should a hit feel, and how does the player read the damage they deal?
+
+## The answer
+
+Settled by the owner on 2026-12-24, after playing it.
+
+- The camera shakes harder the longer the combo.
+- Damage is read from thick health bars. Numbers appear only for strong hits and smashes.
+- Enemies never glitch, and neither do hits. Only the scene does, from how many enemies are in the room and how little time is left.
+- Enforce's shotgun is a fireball with pellet trails, smoke, burning bits and scorched floor. It throws errors, the hero and the camera harder.
+
+Not chosen: a number for every hit (A), and one running total per enemy (B).
+
+## Values the owner chose
+
+| Value | Chosen | First version |
+|---|---|---|
+| Damage style | C, bars | A, per hit |
+| Shake added per hit | 2% | 3.75% |
+| Strongest shake | 5× | 2.5× |
+| Number size | 1× | 1× |
+| Shotgun blast size | 1.25× | 1× |
+| Shotgun knockback | 1.25× | 1× |
+| Scene glitch | 1.85× | 1× |
+
+Shake is 1.4× at 20 hits, 1.8× at 40, 3× at 100 and 5× at 200. "Reduce flashing and shake" ignores the combo and stays almost still.
+
+## How each part works
+
+"Before" is `main` at d54b0ff. Numbers below are as they play, with the chosen multipliers included unless noted.
+
+### Shake (`src/fx.blood`, `src/scene.blood`)
+
+- Camera movement: `shake² × 0.85 × min(5, 1 + 0.02 × streak)`. Before: `shake² × 0.85`.
+- A hit that doesn't smash shakes by weight: weak 0.45, normal 1, strong 1.5. Before: all 1.
+
+### Damage (`web/marks.js`, `src/sim.blood`)
+
+- Weak is a damage factor under 0.5, strong is over 1.4.
+- Bars show on hurt enemies only. White is what is left; the part just lost stays amber for 0.18 s, then drains. Height is 1.35% of the screen (at least 6.3 px), width 7.2% of the screen height × enemy size (at least 30 px). A hit makes the bar 1.9× taller for 0.16 s.
+- Numbers show ten times the real damage. Height is 5.6% of the screen (at least 24 px), × 0.58 weak, × 1 normal, × 1.6 strong.
+- Numbers from enemies hit together stack in rows of three, so they don't overlap.
+- Number colours: weak grey, normal white, strong the hero's colour. They last 0.5, 0.65 and 0.9 s.
+- Hit flash is 0.1 s (before: 0.08 s) and turns the whole enemy white. Weak hits flash at 30%.
+- Bars and numbers are drawn after the glitch, in one draw call, so they are never torn.
+
+### Scene glitch (`corruption_goal` in `src/sim.blood`, `postFrag` in `web/shaders.js`)
+
+- Corruption goal: `0.05 + 0.45 × min(1, enemies in the room / 12) + 0.5 × share of the clock used`. Before: errors left in the wave and the clock.
+- Corruption also drives the red light and the blocks spreading over the floor, so those follow the same rule.
+- Torn bands: `corruption² × 0.12 × 1.85` of them, moved by up to `0.035 × corruption × 1.85` of the screen width.
+- Colour fringes: `0.006 + 0.05 × corruption² × 1.85`.
+- Dripping red light: on `corruption × 0.3 × 1.85` of the columns.
+- Removed: enemies tearing sideways, and `pulse` from hits and Looker's blink.
+
+### Shotgun (`step_shoot` and `shot_blast` in `src/sim.blood`, `shot` in `web/sounds.js`)
+
+- Damage, reach and spread are unchanged.
+- Force on errors: 22.5 (before 10). Lift: 6.1 (before 3).
+- Push on Enforce: 13.75 (before 6). Gun recoil: 1.5 (before 1).
+- The camera is thrown back 1.1 units and settles in about 0.3 s. New.
+- Impact force: 1.44 (before 0.65).
+- Per shot: 8 flame cones, 9 pellet trails, 9 fire puffs, 10 smoke puffs, 34 sparks, 12 burning bits, 1 scorch that lasts 5 s (4 at most).
+- Sound: 1.15 s (before 0.62 s), with a crack, a deep boom, a rolling tail and a two-part pump.
+
+## Together with the look and the intro
+
+Rebased on `main` at 099831b on 2026-12-24.
+
+- Enemies keep the terminal symbols flickering across their bodies, because the owner loved them. Only their sideways tearing is gone.
+- In the intro the shotgun uses blast size 0.7× and knockback 0.55×, and the shake ignores the combo. The camera is much closer there, and the full blast hid the code smells and threw them out of the picture in "Swap again".
+- Health bars and numbers also show in the intro.
+
+## Watch out for in the final build
+
+- At 5× shake the camera can jump by about a quarter of the screen height. The top end is only reached at 200 hits without being hurt.
+- Looker's beam lands several times. When a normal or weak blast smashes an enemy, the number shows only its last tick, not the whole blast.
+- Frame rate on a phone was not measured.

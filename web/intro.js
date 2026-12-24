@@ -16,7 +16,7 @@ const BROKEN = ['BREACH', ['lint ... 12 err', 'types ... 8 err', 'lookup .. ??',
 const between = (a, b) => a + Math.random() * (b - a);
 const smooth = k => k * k * (3 - 2 * k);
 
-export function createIntro({ game, audio, input, calm, render, updateHud, onDone }) {
+export function createIntro({ game, audio, input, calm, render, updateHud, damage, onDone }) {
   const $ = id => document.getElementById(id);
   const body = document.body;
   const say = $('say'), big = $('big'), swapButton = $('swap');
@@ -69,6 +69,7 @@ export function createIntro({ game, audio, input, calm, render, updateHud, onDon
     game.stage.place(hero, x, 1.1, RIGHT, false);
     for (const f of foes) send(...f);
     ahead(0.3);
+    damage.clear();
     if (drop) place(hero, x, 1.1);
   }
   /** Presses the real Swap button, on screen and in the game. */
@@ -285,7 +286,7 @@ export function createIntro({ game, audio, input, calm, render, updateHud, onDon
       if (script.next().done) return finish(false);
       const frame = game.frame(dt, { x: s.x, z: s.z, buttons: s.buttons }, aspect, calm.checked);
       s.status = { ...frame.status };
-      render(frame, s.sign);
+      render(frame, s.sign, dt);
       audio.react(s.status.events, s.status.streak);
       updateHud({ ...frame.status, wave: 1, ...s.fake });
       if (s.clockAsBig) big.textContent = `0:${String(Math.ceil(s.status.clock)).padStart(2, '0')}`;

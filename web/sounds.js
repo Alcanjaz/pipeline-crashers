@@ -102,9 +102,17 @@ const EFFECTS = {
   smash3: () => level(shatter(0.4, 0.9, 58), 0.6),
   bigSmash: () => level(shatter(0.7, 0.6, 77), 0.85),
   shot: () => {
-    const noise = rng(91), f = filter(0.7), body = tone();
-    const out = make(0.62, t => drive(2.6 * (f(noise(), 260 + 7500 * fall(t, 0.05)).low * fall(t, 0.1) + body(42 + 130 * fall(t, 0.03)) * fall(t, 0.12))));
-    return level(add(out, metal(0.06, [2300, 3900]), 0.4, 0.1), 0.85);
+    // Three layers: a hard crack, a deep boom that growls on small speakers, and a rolling tail.
+    const noise = rng(91), f = filter(0.8), roll = filter(0.6), body = tone(), sub = tone();
+    const out = make(1.15, t => {
+      const crack = f(noise(), 380 + 11000 * fall(t, 0.035)).low * (fall(t, 0.07) + 0.55 * (t > 0.045 ? fall(t - 0.045, 0.06) : 0));
+      const boom = body(34 + 210 * fall(t, 0.028)) * fall(t, 0.2) + 0.7 * sub(46) * fall(t, 0.3);
+      const tail = roll(noise(), 140 + 900 * fall(t, 0.25)).low * fall(t, 0.28) * Math.min(1, t / 0.03);
+      return drive(3.4 * (1.5 * crack + boom + 0.5 * growl(1.6 * boom) * fall(t, 0.16) + 1.1 * tail));
+    });
+    // The pump: back, then forward.
+    add(out, metal(0.07, [1500, 2300, 3900]), 0.36, 0.16);
+    return level(add(out, metal(0.08, [1150, 2050, 3300]), 0.47, 0.2), 1);
   },
   jump: () => level(whoosh(0.5, 240, 2600, 101, 1.1), 0.5),
   slam: () => {

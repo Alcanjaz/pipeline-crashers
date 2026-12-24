@@ -4,9 +4,15 @@ namespace pipe.fx
 
 pub const MAX_CHUNKS: u64 = 420
 pub const MAX_SPARKS: u64 = 300
-priv const MAX_FLASHES: u64 = 28
+priv const MAX_FLASHES: u64 = 64
+priv const MAX_PUFFS: u64 = 60
+priv const MAX_SCORCHES: u64 = 4
 priv const MAX_STAINS: u64 = 14
 priv const MAX_RIPPLES: u64 = 5
+
+/// Every hit in the combo adds this much camera shake, up to the cap.
+priv const SHAKE_PER_HIT: f32 = 0.02
+priv const SHAKE_CAP: f32 = 5.0
 
 pub const HOT: u32 = 0xff1d34
 pub const SHELL: u32 = 0x2a0a10
@@ -39,6 +45,14 @@ pub struct Flash { model: pipe.models.Model, place: math.Mat4, size: math.Vec3, 
 @derive(Copy)
 pub struct Stain { x: f32, z: f32, size: f32, life: f32, tint: Tint }
 
+/// A round cloud facing the camera: fire glows, smoke covers.
+@derive(Copy)
+pub struct Puff { pos: math.Vec3, vel: math.Vec3, size: f32, grow: f32, life: f32, span: f32, tint: Tint, smoke: bool }
+
+/// Burnt floor in front of the shotgun.
+@derive(Copy)
+pub struct Scorch { x: f32, z: f32, yaw: f32, size: f32, life: f32 }
+
 /// A wave through the floor blocks.
 @derive(Copy)
 pub struct Ripple { x: f32, z: f32, age: f32, force: f32 }
@@ -46,13 +60,14 @@ pub struct Ripple { x: f32, z: f32, age: f32, force: f32 }
 pub struct Fx {
     rng: pipe.rng.Rng
     chunks: Vec<Chunk>, sparks: Vec<Spark>, flashes: Vec<Flash>, stains: Vec<Stain>, ripples: Vec<Ripple>
+    puffs: Vec<Puff>, scorches: Vec<Scorch>
+    /// How far the camera is thrown by a shot.
+    kick: math.Vec2
     next_chunk: u64 = 0, next_spark: u64 = 0
     /// 0 to 1. The camera moves with its square, so small hits stay small.
     shake: f32 = 0.0
     /// Seconds left of the freeze on impact.
     freeze: f32 = 0.0
-    /// 0 to 1: how hard the picture splits right now.
-    pulse: f32 = 0.0
     blast: math.Vec3, blast_light: f32 = 0.0, blast_tint: Tint
 }
 
@@ -60,6 +75,7 @@ pub fn Fx.new(seed: u32) -> Fx {
     Fx {
         rng: pipe.rng.Rng.new(seed)
         chunks: [], sparks: [], flashes: [], stains: [], ripples: []
+        puffs: [], scorches: [], kick: math.Vec2.new(0.0, 0.0)
         blast: math.Vec3.ZERO, blast_tint: Tint { r: 1.0, g: 1.0, b: 1.0 }
     }
 }
@@ -70,11 +86,13 @@ pub fn Fx.clear(mut fx: Fx) {
     fx.flashes.clear()
     fx.stains.clear()
     fx.ripples.clear()
+    fx.puffs.clear()
+    fx.scorches.clear()
+    fx.kick = math.Vec2.new(0.0, 0.0)
     fx.next_chunk = 0
     fx.next_spark = 0
     fx.shake = 0.0
     fx.freeze = 0.0
-    fx.pulse = 0.0
     fx.blast_light = 0.0
 }
 
@@ -97,6 +115,19 @@ pub fn Fx.spark(mut fx: Fx, s: Spark) {
 
 pub fn Fx.flash(mut fx: Fx, f: Flash) { if fx.flashes.len() < MAX_FLASHES { fx.flashes.push(f) } }
 
+pub fn Fx.puff(mut fx: Fx, p: Puff) { if fx.puffs.len() < MAX_PUFFS { fx.puffs.push(p) } }
+
+pub fn Fx.scorch(mut fx: Fx, s: Scorch) {
+    if fx.scorches.len() >= MAX_SCORCHES {
+        let oldest: u64 = 0
+        for i in 1..fx.scorches.len() { if fx.scorches[i].life < fx.scorches[oldest].life { oldest = i } }
+        fx.scorches[oldest] = s
+    } else { fx.scorches.push(s) }
+}
+
+/// How much harder the camera shakes at this combo.
+pub fn combo_shake(streak: u32) -> f32 { std.f32.min(SHAKE_CAP, 1.0 + SHAKE_PER_HIT * streak.to_f32()) }
+
 /// A shockwave that opens flat on the floor to `size`.
 pub fn Fx.shockwave(mut fx: Fx, x: f32, z: f32, size: f32, tint: Tint) {
     fx.flash(Flash {
@@ -109,7 +140,6 @@ pub fn Fx.shockwave(mut fx: Fx, x: f32, z: f32, size: f32, tint: Tint) {
 pub fn Fx.impact(mut fx: Fx, at: math.Vec3, force: f32, tint: Tint) {
     fx.shake = std.f32.min(1.0, fx.shake + 0.42 * force)
     fx.freeze = std.f32.max(fx.freeze, 0.075 * std.f32.min(1.3, force))
-    fx.pulse = std.f32.min(1.0, fx.pulse + 0.4 * force)
     fx.blast = math.Vec3.new(at.x, std.f32.max(0.7, at.y), at.z + 0.3)
     fx.blast_light = std.f32.max(fx.blast_light, 8.0 * force)
     fx.blast_tint = tint
@@ -157,9 +187,9 @@ pub fn Fx.shatter(mut fx: Fx, at: math.Vec3, dir: math.Vec2, force: f32, scale: 
     fx.impact(at, if big { 1.0 } else { 0.45 }, hot)
 }
 
-/// A few sparks off an enemy that survived the hit.
-pub fn Fx.chip(mut fx: Fx, at: math.Vec3, dir: math.Vec2, tint: Tint) {
-    for _ in 0..7u32 {
+/// A few sparks off an enemy that survived the hit. `weight` is 1 for a normal hit.
+pub fn Fx.chip(mut fx: Fx, at: math.Vec3, dir: math.Vec2, tint: Tint, weight: f32) {
+    for _ in 0..(7.0 * weight).to_u32() {
         let v = fx.rng.range(3.0, 10.0)
         fx.spark(Spark {
             pos: at
@@ -167,13 +197,13 @@ pub fn Fx.chip(mut fx: Fx, at: math.Vec3, dir: math.Vec2, tint: Tint) {
             life: 0.22, span: 0.22, stretch: 0.07, fall: 9.0, tint
         })
     }
-    fx.impact(at, 0.28, tint)
+    fx.impact(at, 0.28 * weight, tint)
 }
 
 /// The part that keeps running through a freeze.
 pub fn Fx.settle(mut fx: Fx, dt: f32) {
     fx.shake = std.f32.max(0.0, fx.shake - dt * 2.3)
-    fx.pulse = std.f32.max(0.0, fx.pulse - dt * 5.0)
+    fx.kick = fx.kick.scale(std.f32.exp(dt * -11.0))
     fx.blast_light *= std.f32.exp(dt * -14.0)
 }
 
@@ -202,6 +232,15 @@ pub fn Fx.step(mut fx: Fx, dt: f32) {
     fx.flashes.retain { f => f.life > 0.0 }
     for s in mut fx.stains { s.life -= dt / 1.6 }
     fx.stains.retain { s => s.life > 0.0 }
+    for p in mut fx.puffs {
+        p.life -= dt
+        p.vel = p.vel.scale(std.f32.exp(dt * -5.0))
+        p.pos = p.pos.add(p.vel.scale(dt))
+        if p.smoke { p.pos.y += dt * 1.1 }
+    }
+    fx.puffs.retain { p => p.life > 0.0 }
+    for s in mut fx.scorches { s.life -= dt / 5.0 }
+    fx.scorches.retain { s => s.life > 0.0 }
     for r in mut fx.ripples { r.age += dt }
     fx.ripples.retain { r => r.age < 0.6 }
 }
