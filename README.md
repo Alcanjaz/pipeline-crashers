@@ -1,6 +1,6 @@
 # Pipe Crashers
 
-![Lin, Enforce and Looker fighting glitchy red bugs, above the title Pipe Crashers](web/preview.jpg)
+![Lin swinging a sword, Enforce raising a shotgun and Looker holding a glowing staff, above the title Pipe Crashers](web/preview.jpg)
 
 A 3D hack and slash for the browser, set inside a CI pipeline that is losing. Smash endless slop waves before the CI times out.
 
