@@ -6,6 +6,12 @@ A 3D hack and slash for the browser, set inside a CI pipeline that is losing. Sm
 
 **[Play it at pipecrashers.alexisch.dev](https://pipecrashers.alexisch.dev)**, on a phone held sideways or on a computer.
 
+## Trailer
+
+[![Looker, Lin and Enforce side by side in the rain, in a dark red city. Play the trailer.](media/trailer.jpg)](media/trailer.mp4)
+
+45 seconds, with sound and subtitles. Every frame was rendered in Blood with [Bloodshot](https://github.com/anomalyco/bloodshot).
+
 ## How to play
 
 Each slop wave has its own 45-second CI clock. Smash every error to clear the wave. If the clock hits zero, the run is over. There is no health bar: getting hit costs you 5 seconds.
