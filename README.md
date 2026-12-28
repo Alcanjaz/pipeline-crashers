@@ -2,15 +2,17 @@
 
 ![Lin swinging a sword, Enforce raising a shotgun and Looker holding a glowing staff, above the title Pipe Crashers](web/preview.jpg)
 
-A 3D hack and slash for the browser, set inside a CI pipeline that is losing. Smash endless slop waves before the CI times out.
+A 3D hack and slash for the browser, set inside a CI pipeline that is losing.
 
-**[Play it at pipecrashers.alexisch.dev](https://pipecrashers.alexisch.dev)**, on a phone held sideways or on a computer.
+The humans stopped reading, and then they left. Their agents are still running with nobody to turn them off, so the slop never stops. You are runner 04, the last one still working. You have a linter with a sword, a type enforcer with a shotgun, an agent lookup with a staff, and 45 seconds before the CI times out.
+
+**[Play it at pipecrashers.alexisch.dev](https://pipecrashers.alexisch.dev)**. It's free, there is nothing to install, and it runs on a phone held sideways or on a computer.
 
 ## Trailer
 
 https://github.com/user-attachments/assets/fcd54ad2-3d27-439b-bb47-206cd5032a54
 
-45 seconds, with sound and subtitles. Every frame was rendered in Blood with [Bloodshot](https://github.com/anomalyco/bloodshot).
+45 seconds, with subtitles, so it works muted too. It is rendered separately from the game, in Blood, with [Bloodshot](https://github.com/anomalyco/bloodshot).
 
 ## How to play
 
@@ -24,7 +26,23 @@ You control one hero at a time and swap whenever you like. You'll need to, becau
 | Enforce, the type enforcer | 2 huge shotgun blasts, then a slow reload | Jumps and launches enemies on landing | Blocks |
 | Looker, the agent lookup | 1 blast that hits a whole line | Blinks away | Code smells |
 
-Landing hits without getting hurt fills a meter. Fill it and you pick an upgrade when the wave ends: less cooldown, more damage or more hits. Getting hurt empties the meter, but you keep the upgrades you've earned.
+### Upgrades
+
+Landing hits without getting hurt fills a meter. Each time it fills, you earn an upgrade to pick when the wave ends: less cooldown, more damage or more hits. It counts for all three heroes. Getting hurt empties the meter, but you keep the upgrades you've earned.
+
+Each upgrade has 4 levels. Max out all three and **slop rampage** starts: every clean hit in a row makes you faster and stronger, up to triple damage. One hit from an error and you build it up again from nothing.
+
+### Shields
+
+From wave 4, some errors carry a shield made of words. They take no damage until the right hero breaks it.
+
+| Shield | Made of | Broken by |
+|---|---|---|
+| Spaghetti | `goto` | Lin |
+| Any | `any` | Enforce |
+| Hallucination | `trust me` | Looker |
+
+By wave 20, every error has one.
 
 ### Controls
 
@@ -36,7 +54,7 @@ Landing hits without getting hurt fills a meter. Fill it and you pick an upgrade
 | Swap hero | Swap button | L or Q |
 | Pause | Pause button | Esc |
 
-The title screen has a "Reduce flashing and shake" setting.
+The game flashes and shakes a lot. "Reduce flashing and shake", on the title and pause screens, calms it down. Sound and music have their own switches there too.
 
 ## Run it locally
 
@@ -67,7 +85,7 @@ blood lint
 
 The rules, the models and the camera are written in Blood and compiled to WebAssembly. Every frame, the page sends Blood the player's input and gets back a list of things to draw. Plain JavaScript and WebGL2 do the rest, with no libraries.
 
-There are no model or sound files. Blood builds the models from simple shapes, and `web/sounds.js` generates every effect and the music from arithmetic.
+There are no model or sound files. Blood builds the models from simple shapes, and `web/sounds.js` generates every effect and the music from arithmetic. Even the general who mumbles at you between waves is code: `web/voice.js` turns the letters of each line into rough mouth shapes.
 
 | File | What it does |
 |---|---|
@@ -79,11 +97,15 @@ There are no model or sound files. Blood builds the models from simple shapes, a
 | `src/scene.blood` | Turns the game into one frame to draw |
 | `src/browser.blood` | The functions the page calls |
 | `web/game.js` | Loads the game, runs the loop and updates the menus and display |
+| `web/intro.js` | The intro that plays on your first run |
 | `web/render.js`, `web/shaders.js` | WebGL2 drawing |
+| `web/looks.js` | Light, colours and the terminal characters |
 | `web/bars.js` | Health bars |
 | `web/input.js` | Touch and keyboard |
 | `web/audio.js`, `web/sounds.js` | Playing and generating sound |
 | `web/general.js`, `web/voice.js` | What the general says between waves, and his voice |
+
+[PROTOTYPE.md](PROTOTYPE.md) has the story, the design choices and what was tried and dropped.
 
 ## Deploy
 
@@ -96,3 +118,5 @@ This publishes `web/` as static files on Cloudflare, using the address in `wrang
 ## Credits
 
 The title font is Grenze Gotisch, under the [SIL Open Font License](web/fonts/OFL.txt).
+
+The trailer's music plays recordings from [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE), which are public domain.
