@@ -1,6 +1,6 @@
 # Pipe Crashers
 
-![Lin swinging a sword, Enforce raising a shotgun and Looker holding a glowing staff, above the title Pipe Crashers](web/preview.jpg)
+![Looker with a glowing staff, Lin and Enforce side by side in the rain, above the title Pipe Crashers](web/preview.jpg)
 
 A 3D hack and slash for the browser, set inside a CI pipeline that is losing.
 
