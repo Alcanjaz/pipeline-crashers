@@ -1,4 +1,4 @@
-// What the general says outside the intro. He is a machine too, and bitter that the humans left.
+// What the general says. He is a machine too, and bitter that the humans left.
 // The voice mumbles, so the same words are always on screen as well.
 import { speak } from './voice.js';
 

@@ -92,15 +92,16 @@ There are no model or sound files. Blood builds the models from simple shapes, a
 | `src/sim.blood` | The rules: heroes, errors, waves, upgrades and the clock |
 | `src/fx.blood` | Chunks, sparks, camera shake and the short freeze on impact |
 | `src/symbols.blood` | The terminal symbols the heroes' moves throw |
-| `src/models.blood`, `src/mesh.blood` | The models and the shapes they are built from |
-| `src/room.blood` | The room |
+| `src/toys.blood`, `src/models.blood`, `src/mesh.blood` | The heroes and errors, the list of every model, and the shapes they are built from |
+| `src/motion.blood` | How the heroes and errors move |
+| `src/map.blood`, `src/cam.blood`, `src/feel.blood` | The arena's walls and breaches, the camera, and the numbers behind both |
+| `src/rooftop.blood`, `src/arena.blood` | What the rooftop and the city look like, and putting them round the fight |
 | `src/scene.blood` | Turns the game into one frame to draw |
 | `src/browser.blood` | The functions the page calls |
 | `web/game.js` | Loads the game, runs the loop and updates the menus and display |
-| `web/intro.js` | The intro that plays on your first run |
 | `web/render.js`, `web/shaders.js` | WebGL2 drawing |
 | `web/looks.js` | Light, colours and the terminal characters |
-| `web/bars.js` | Health bars |
+| `web/bars.js`, `web/edges.js` | Health bars, and arrows to errors out of view |
 | `web/input.js` | Touch and keyboard |
 | `web/audio.js`, `web/sounds.js` | Playing and generating sound |
 | `web/general.js`, `web/voice.js` | What the general says between waves, and his voice |

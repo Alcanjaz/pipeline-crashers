@@ -1,10 +1,11 @@
-// The red city, with black armour and terminal symbols.
-// Colours are linear light. The city and the heroes are built in src/room.blood and src/models.blood.
+// The red city in the rain, with black armour and terminal symbols.
+// Colours are linear light. The roof and the city are built in src/rooftop.blood, the heroes in src/toys.blood.
 export const LOOK = {
-  sky: [0.085, 0.024, 0.027], ground: [0.006, 0.0015, 0.002], key_: [0.60, 0.47, 0.46],
+  sky: [0.15, 0.045, 0.05], ground: [0.014, 0.004, 0.005], key_: [0.85, 0.68, 0.66],
   envTop: [0.5, 0.42, 0.42], envLeft: [0.42, 0.03, 0.04], envRight: [0.6, 0.03, 0.05],
-  lamps: [[-8.5, 3.2, -2, 6, 0.35, 0.4], [8, 3, -1, 7, 0.25, 0.35], [0.8, 1.6, -4.6, 4, 1.5, 0.9]],
-  fog: [0.026, 0.0028, 0.0045], fogDensity: 0.055, rain: 1, wet: 0.85, bloom: 0.55, heroLight: 1.4, heroEdge: 0.4,
+  lamps: [[0, 4.2, -0.5, 9, 1.6, 1.1], [-12, 3.4, 4, 7, 0.35, 0.4], [12, 3.4, 4, 7, 0.35, 0.4]],
+  fog: [0.03, 0.0034, 0.0054], fogDensity: 0.022, fogFrom: 34, fogDown: 3, city: 1.8,
+  rain: 1, wet: 0.85, bloom: 0.55, heroLight: 1.3, heroEdge: 0.5,
 };
 
 /** Every terminal character from space to ~, 16 to a row, white on black. */

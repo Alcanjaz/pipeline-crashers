@@ -8,8 +8,9 @@ const VERTEX_FLOATS = 10;
 const INSTANCE_FLOATS = 16;
 
 // Model numbers, in the order of `Model` in src/models.blood.
-const ROOM = 0, MITE = 1, SMELL = 3, LIN_BODY = 4, LOOKER_GEM = 14, CUBE = 15, CHUNK = 16, STREAK = 17;
-const RING = 18, ARC = 19, CONE = 20, ROD = 21, POOL = 22, SHADE = 23, SCREEN = 24;
+const ARENA = 0, MITE = 1, SMELL = 3, LIN_BODY = 4, LOOKER_GEM = 14, CUBE = 15, CHUNK = 16, STREAK = 17;
+const RING = 18, ARC = 19, CONE = 20, ROD = 21, POOL = 22, SHADE = 23, SCREEN = 24, LIN_LEG = 25, HALO = 29, CLAW = 30, FIST = 32;
+const CITY = 33, GATE = 34, MAST = 40;
 
 // Light caught on each figure's edge.
 const ERROR_EDGE = [2.6, 0.03, 0.08];
@@ -203,6 +204,11 @@ export function createRenderer(canvas, models) {
     gl.uniform3fv(at['uLampPos[0]'], look.lamps.flatMap(l => l.slice(0, 3)));
     gl.uniform3fv(at['uLampColor[0]'], look.lamps.flatMap(l => l.slice(3)));
     gl.uniform1f(at.uFogDensity, look.fogDensity);
+    gl.uniform1f(at.uFogFrom, look.fogFrom);
+    gl.uniform1f(at.uFogDown, look.fogDown);
+    gl.uniform1f(at.uCity, look.city);
+    gl.uniform2f(at.uTurn, Math.sin(cam[23]), Math.cos(cam[23]));
+    gl.uniform4f(at.uBreach, cam[36], cam[37], cam[38], cam[39]);
     gl.uniform1f(at.uRain, look.rain);
     gl.uniform1f(at.uWet, look.wet);
     gl.uniform2f(at.uSize, size.w, size.h);
@@ -214,10 +220,12 @@ export function createRenderer(canvas, models) {
     gl.uniform1f(at.uChunk, 0);
     gl.uniform3f(at.uEdge, ...[24, 25, 26].map(i => 0.35 + cam[i] * look.heroEdge));
     draw(LIN_BODY, LOOKER_GEM);
+    draw(LIN_LEG, HALO);
     gl.uniform1f(at.uRim, 0);
     gl.uniform1f(at.uSymbols, 1);
     gl.uniform3fv(at.uEdge, ERROR_EDGE);
     draw(MITE, SMELL - 1);
+    draw(CLAW, FIST);
     gl.uniform3fv(at.uEdge, SMELL_EDGE);
     draw(SMELL);
     gl.uniform3fv(at.uEdge, NO_EDGE);
@@ -227,7 +235,9 @@ export function createRenderer(canvas, models) {
     gl.uniform1f(at.uChunk, 0);
     // The floor blocks are too low to show in the mirror.
     if (flip > 0) draw(CUBE);
-    draw(ROOM);
+    draw(GATE, MAST);
+    draw(ARENA);
+    draw(CITY);
   }
 
   function screens(cam, flip) {

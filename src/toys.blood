@@ -1,0 +1,509 @@
+/// The heroes and the errors: chunky toys shaped like a runner, a knight, a monk and beasts. They wear black armour, bone plates, one colour and one light each.
+namespace pipe.toys
+
+priv const QUARTER: f32 = 1.570_796_4
+priv const HALF: f32 = 3.141_592_7
+priv const TAU: f32 = 6.283_185_5
+
+priv const LIN: u32 = 0xff6a10
+priv const ENFORCE: u32 = 0x2a62d8
+priv const LOOKER: u32 = 0xc42480
+
+priv fn ink(rgb: u32) -> pipe.mesh.Paint { pipe.mesh.Paint.hex(rgb) }
+priv fn flat(rgb: u32) -> pipe.mesh.Paint { pipe.mesh.Paint.hex(rgb).flat() }
+priv fn metal(rgb: u32) -> pipe.mesh.Paint { pipe.mesh.Paint.hex(rgb).metal() }
+priv fn glow(rgb: u32, gain: f32) -> pipe.mesh.Paint { pipe.mesh.Paint.hex(rgb).glow(gain) }
+priv fn at(x: f32, y: f32, z: f32) -> math.Mat4 { pipe.mesh.at(x, y, z) }
+priv fn turned(x: f32, y: f32, z: f32, rx: f32, ry: f32, rz: f32) -> math.Mat4 { pipe.mesh.turned(x, y, z, rx, ry, rz) }
+
+// What every toy is made of.
+priv fn plate() -> pipe.mesh.Paint { metal(0x24262d) }
+priv fn edge() -> pipe.mesh.Paint { metal(0x626874) }
+priv fn cloth() -> pipe.mesh.Paint { flat(0x14141a) }
+priv fn hood() -> pipe.mesh.Paint { flat(0x0d0b0e) }
+priv fn joint() -> pipe.mesh.Paint { flat(0x0c0d10) }
+priv fn bone() -> pipe.mesh.Paint { ink(0xb7a68e) }
+priv fn paper() -> pipe.mesh.Paint { flat(0xa8977e) }
+priv fn glass() -> pipe.mesh.Paint { metal(0x08090d) }
+
+priv fn side_of(i: u32) -> f32 { if i == 0 { -1.0 } else { 1.0 } }
+
+/// A spike that starts at a point and leans by the given turns.
+priv fn spike(mut m: pipe.mesh.Mesh, base: math.Mat4, r: f32, long: f32, c: pipe.mesh.Paint) {
+    m.tube(base.mul(at(0.0, long * 0.5, 0.0)), 0.0, r, long, 5, c)
+}
+
+/// A strip of printed build log: paper with dark lines.
+priv fn receipt(mut m: pipe.mesh.Mesh, xf: math.Mat4, w: f32, h: f32) {
+    m.cuboid(xf, w, h, 0.025, 0.01, paper())
+    let rows = (h / 0.085).to_u32()
+    for i in 0..rows {
+        let short: f32 = match i % 3 { 0 => 0.72, 1 => 0.5, _ => 0.62 }
+        let line = if i == 1 { ink(0xa00f18) } else { flat(0x17110f) }
+        m.cuboid(xf.mul(at(w * (short - 0.76) * 0.5, h * 0.5 - 0.06 - i.to_f32() * 0.085, 0.014)), w * short, 0.03, 0.012, 0.004, line)
+    }
+}
+
+// Lin, the last runner: a hood, a scarf in the wind, one heavy shoulder and a torn coat.
+
+pub fn lin_leg() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    m.cuboid(at(0.0, -0.14, 0.0), 0.23, 0.34, 0.26, 0.08, joint())
+    m.cuboid(at(0.0, -0.37, 0.0), 0.25, 0.28, 0.27, 0.07, plate())
+    m.cuboid(turned(0.0, -0.25, 0.14, -0.2, 0.0, 0.0), 0.2, 0.19, 0.09, 0.04, edge())
+    m.cuboid(at(0.0, -0.42, 0.14), 0.05, 0.16, 0.02, 0.01, ink(LIN))
+    m.cuboid(at(0.0, -0.51, 0.06), 0.29, 0.16, 0.44, 0.07, plate())
+    m.cuboid(at(0.0, -0.58, 0.06), 0.31, 0.05, 0.47, 0.02, joint())
+    m
+}
+
+pub fn lin_body() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    let color = ink(LIN)
+    m.cuboid(at(0.0, 0.74, 0.0), 0.44, 0.4, 0.32, 0.12, joint())
+    for i in 0..3u32 { m.cuboid(at(0.0, 0.7 + i.to_f32() * 0.085, 0.15), 0.26, 0.05, 0.06, 0.02, edge()) }
+    m.cuboid(at(0.0, 1.02, 0.0), 0.62, 0.42, 0.44, 0.15, plate())
+    for i in 0..2u32 {
+        let k = side_of(i)
+        m.cuboid(turned(k * 0.145, 1.06, 0.215, -0.12, k * 0.3, 0.0), 0.27, 0.26, 0.09, 0.04, plate())
+        m.cuboid(turned(k * 0.27, 0.61, 0.17, 0.0, k * 0.5, 0.0), 0.15, 0.16, 0.12, 0.03, cloth())
+    }
+    // Belt, and the strap that carries the sword.
+    m.cuboid(at(0.0, 0.61, 0.0), 0.56, 0.12, 0.43, 0.05, cloth())
+    m.cuboid(at(0.0, 0.61, 0.22), 0.14, 0.11, 0.04, 0.02, bone())
+    m.cuboid(turned(0.02, 0.98, 0.245, 0.0, 0.0, 0.8), 0.085, 0.56, 0.07, 0.03, color)
+    // The scarf, wound twice.
+    m.torus(turned(0.0, 1.25, 0.02, QUARTER + 0.14, 0.0, 0.0), 0.34, 0.135, 8, 20, TAU, color)
+    m.torus(turned(0.02, 1.37, 0.02, QUARTER - 0.14, 0.12, 0.0), 0.31, 0.11, 8, 20, TAU, ink(0xd9500a))
+    // Three plates on the heavy shoulder, bone on top.
+    for i in 0..3u32 {
+        let k = i.to_f32()
+        let p = turned(-0.45 - k * 0.075, 1.24 - k * 0.125, 0.0, 0.0, 0.0, 0.34 + k * 0.2)
+        m.cuboid(p, 0.42 - k * 0.04, 0.14, 0.58 - k * 0.05, 0.06, if i == 0 { bone() } else { plate() })
+        if i == 0 {
+            m.cuboid(p.mul(at(-0.05, 0.07, 0.0)), 0.07, 0.02, 0.5, 0.01, color)
+            m.cuboid(p.mul(at(0.08, 0.07, 0.1)), 0.04, 0.02, 0.2, 0.01, joint())
+        }
+    }
+    m.ball(at(0.38, 1.1, 0.03), 0.17, plate())
+    m.cuboid(turned(0.41, 1.15, 0.03, 0.0, 0.0, -0.5), 0.2, 0.07, 0.3, 0.03, edge())
+    // Scabbard.
+    m.cuboid(turned(-0.34, 0.66, -0.28, 0.45, 0.0, 0.0), 0.08, 0.13, 1.1, 0.03, plate())
+    m.cuboid(turned(-0.34, 0.9, -0.77, 0.45, 0.0, 0.0), 0.095, 0.145, 0.1, 0.03, bone())
+    m
+}
+
+/// The arm without the sword, from its shoulder.
+pub fn lin_free() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    m.cuboid(turned(-0.03, -0.18, 0.02, -0.2, 0.0, -0.1), 0.17, 0.36, 0.18, 0.06, joint())
+    m.cuboid(turned(-0.04, -0.35, 0.13, -0.65, 0.0, -0.05), 0.2, 0.28, 0.2, 0.06, plate())
+    m.ball(at(-0.03, -0.44, 0.25), 0.115, joint())
+    m
+}
+
+pub fn lin_head() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    // A deep hood: a sharp ridge from brow to back, a fold that hangs behind, and a pointed edge round a dark face.
+    m.ellipsoid(at(0.0, 0.03, -0.1), 0.55, 0.55, 0.54, 24, HALF, hood())
+    m.ellipsoid(turned(0.0, 0.12, -0.1, -0.12, 0.0, 0.0), 0.42, 0.6, 0.58, 24, HALF, hood())
+    m.ellipsoid(turned(0.0, 0.0, -0.44, 0.6, 0.0, 0.0), 0.36, 0.5, 0.34, 20, HALF, hood())
+    m.torus(turned(0.0, 0.12, -0.1, 0.0, QUARTER, 0.0), 0.6, 0.02, 6, 36, TAU, ink(LIN))
+    m.ellipsoid(at(0.0, -0.36, -0.12), 0.52, 0.24, 0.44, 18, HALF, hood())
+    m.ellipsoid(at(0.0, -0.03, 0.13), 0.42, 0.43, 0.42, 20, HALF, glass())
+    // The edge, side by side up to its point.
+    let arch: [(f32, f32, f32, f32); 4] = [(0.37, -0.25, 0.24, -0.45), (0.445, 0.02, 0.28, 0.02), (0.35, 0.29, 0.33, 0.66), (0.13, 0.49, 0.38, 1.0)]
+    for i in 0..2u32 {
+        let k = side_of(i)
+        for a in arch {
+            let p = turned(k * a.0, a.1, a.2, -0.1, k * 0.25, k * a.3)
+            m.cuboid(p, 0.14, 0.42, 0.22, 0.068, hood())
+            m.cuboid(p.mul(at(k * -0.045, 0.0, 0.09)), 0.045, 0.39, 0.045, 0.015, ink(LIN))
+        }
+    }
+    for i in 0..2u32 {
+        let k = side_of(i)
+        // One angry V of light.
+        m.cuboid(turned(k * 0.165, 0.055, 0.525, 0.0, k * 0.36, k * 0.36), 0.31, 0.085, 0.07, 0.02, glow(0xff8a1a, 1.7))
+        // The breathing mask.
+        m.cuboid(turned(k * 0.12, -0.25, 0.475, 0.35, k * 0.5, 0.0), 0.25, 0.22, 0.13, 0.05, edge())
+        m.tube(turned(k * 0.24, -0.3, 0.42, QUARTER, k * 0.7, 0.0), 0.075, 0.085, 0.12, 8, plate())
+    }
+    for i in 0..3u32 { m.cuboid(turned(0.0, -0.19 - i.to_f32() * 0.06, 0.555 - i.to_f32() * 0.015, 0.35, 0.0, 0.0), 0.13, 0.025, 0.03, 0.01, joint()) }
+    m
+}
+
+pub fn lin_cape() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    // A torn coat: no two strips end together.
+    let long: [f32; 5] = [0.74, 0.98, 0.84, 1.04, 0.68]
+    for i in 0..5u64 {
+        let k = i.to_f32() - 2.0
+        let strip = turned(k * 0.145, -0.28, -0.03 - std.f32.abs(k) * -0.02, 0.12, 0.0, k * 0.07)
+        m.cuboid(strip.mul(at(0.0, long[i] * -0.5, k * k * 0.008)), 0.21, long[i], 0.05, 0.02, hood())
+        m.cuboid(strip.mul(at(0.0, 0.03 - long[i], 0.0)), 0.215, 0.05, 0.06, 0.02, if i % 2 == 1 { ink(LIN) } else { edge() })
+    }
+    // Two scarf ends.
+    for i in 0..2u32 {
+        let k = side_of(i)
+        let y: f32 = 0.1
+        let z: f32 = -0.04
+        for n in 0..4u32 {
+            let lean: f32 = match n { 0 => 1.0, 1 => 0.55, 2 => 0.85, _ => 0.4 }
+            let (sa, ca) = std.f32.sin_cos(lean + k * 0.08)
+            let h: f32 = 0.37 - k * 0.05
+            m.cuboid(turned(k * (0.1 + n.to_f32() * 0.035), y - ca * h * 0.5, z - sa * h * 0.5, lean + k * 0.08, k * (0.5 + n.to_f32() * 0.12), k * 0.06), 0.27 - n.to_f32() * 0.02, h + 0.07, 0.05, 0.02, if n % 2 == 0 { ink(LIN) } else { ink(0xd9500a) })
+            y -= ca * h
+            z -= sa * h
+        }
+    }
+    m
+}
+
+pub fn lin_arm() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    m.tube(turned(0.0, 0.0, 0.03, QUARTER, 0.0, 0.0), 0.1, 0.12, 0.3, 10, joint())
+    m.cuboid(at(0.0, 0.03, 0.08), 0.22, 0.2, 0.26, 0.06, plate())
+    m.ball(at(0.0, 0.0, 0.25), 0.13, joint())
+    // A long single edge: dark steel, with the light only where it cuts.
+    m.cuboid(at(0.0, 0.0, 0.39), 0.2, 0.26, 0.05, 0.02, bone())
+    m.cuboid(at(0.0, 0.0, 0.47), 0.09, 0.17, 0.12, 0.03, edge())
+    m.cuboid(at(0.0, 0.03, 1.28), 0.045, 0.13, 1.56, 0.015, edge())
+    m.cuboid(turned(0.0, 0.0, 2.1, 0.5, 0.0, 0.0), 0.042, 0.1, 0.26, 0.015, edge())
+    m.cuboid(at(0.0, -0.045, 1.3), 0.06, 0.06, 1.62, 0.02, glow(0xff8a1a, 1.7))
+    m.cuboid(turned(0.0, -0.25, 0.28, 0.25, 0.0, 0.0), 0.06, 0.2, 0.05, 0.02, ink(LIN))
+    m
+}
+
+// Enforce, the riot knight: domes for shoulders, a tabard, and the last logs pinned to the armour.
+
+pub fn enforce_leg() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    m.cuboid(at(0.0, -0.1, 0.0), 0.42, 0.34, 0.46, 0.12, joint())
+    m.cuboid(at(0.0, -0.34, 0.02), 0.52, 0.34, 0.56, 0.13, plate())
+    m.ellipsoid(at(0.0, -0.18, 0.25), 0.2, 0.17, 0.12, 12, HALF, edge())
+    m.cuboid(at(0.0, -0.36, 0.3), 0.09, 0.2, 0.04, 0.02, ink(ENFORCE))
+    m.cuboid(at(0.0, -0.51, 0.1), 0.58, 0.2, 0.84, 0.09, plate())
+    m.cuboid(at(0.0, -0.5, 0.48), 0.44, 0.14, 0.12, 0.05, edge())
+    m.cuboid(at(0.0, -0.6, 0.1), 0.62, 0.05, 0.88, 0.02, joint())
+    m
+}
+
+pub fn enforce_body() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    let color = ink(ENFORCE)
+    m.cuboid(at(0.0, 0.78, 0.0), 0.98, 0.5, 0.74, 0.16, joint())
+    m.cuboid(at(0.0, 1.24, 0.0), 1.3, 0.78, 0.94, 0.28, plate())
+    m.cuboid(turned(0.0, 1.42, 0.36, -0.35, 0.0, 0.0), 1.0, 0.34, 0.26, 0.11, plate())
+    m.cuboid(at(0.0, 0.68, 0.0), 1.14, 0.15, 0.86, 0.06, edge())
+    // Tabard, with a hazard hem.
+    m.cuboid(turned(0.0, 0.43, 0.47, -0.08, 0.0, 0.0), 0.44, 0.56, 0.05, 0.02, color)
+    for i in 0..3u32 { m.cuboid(turned(i.to_f32() * 0.14 - 0.14, 0.24, 0.515, -0.08, 0.0, 0.6), 0.055, 0.13, 0.03, 0.01, bone()) }
+    m.cuboid(turned(0.0, 0.43, -0.46, 0.1, 0.0, 0.0), 0.6, 0.56, 0.05, 0.02, cloth())
+    // Reactor.
+    m.tube(turned(0.0, 1.14, 0.47, QUARTER, 0.0, 0.0), 0.25, 0.31, 0.14, 8, edge())
+    m.tube(turned(0.0, 1.14, 0.54, QUARTER, 0.0, 0.0), 0.16, 0.16, 0.06, 8, glow(0x2fd8ff, 1.6))
+    for i in 0..3u32 { m.cuboid(turned(0.0, 1.14, 0.575, 0.0, 0.0, i.to_f32() * 1.047), 0.035, 0.36, 0.03, 0.01, plate()) }
+    for i in 0..2u32 {
+        let k = side_of(i)
+        m.cuboid(turned(k * 0.56, 0.52, 0.02, 0.0, 0.0, k * 0.22), 0.13, 0.4, 0.7, 0.05, plate())
+        m.cuboid(turned(k * 0.61, 0.35, 0.02, 0.0, 0.0, k * 0.22), 0.14, 0.06, 0.72, 0.02, color)
+        // Dome shoulder, blue rim, bone rivets.
+        let pad = turned(k * 0.92, 1.5, 0.0, 0.0, 0.0, k * -0.2)
+        m.ball(pad, 0.5, plate())
+        m.tube(pad.mul(at(0.0, -0.1, 0.0)), 0.515, 0.54, 0.15, 20, color)
+        m.cuboid(pad.mul(at(0.0, 0.46, 0.0)), 0.13, 0.12, 0.62, 0.05, edge())
+        for n in 0..5u32 {
+            let (sa, ca) = std.f32.sin_cos(n.to_f32() * 0.5 - 1.0)
+            m.ball(pad.mul(at(sa * 0.54, -0.1, ca * 0.54)), 0.04, bone())
+        }
+        // Arms and fists.
+        m.cuboid(turned(k * 0.9, 1.0, 0.16, -0.5, 0.0, 0.0), 0.32, 0.5, 0.36, 0.1, joint())
+        m.cuboid(turned(k * 0.9, 0.86, 0.3, -0.8, 0.0, 0.0), 0.42, 0.42, 0.42, 0.11, plate())
+        m.cuboid(turned(k * 0.9, 0.74, 0.5, -0.8, 0.0, 0.0), 0.34, 0.2, 0.34, 0.09, edge())
+        // Jump jets that double as chimneys.
+        m.tube(turned(k * 0.36, 1.2, -0.66, -0.12, 0.0, k * -0.12), 0.17, 0.25, 1.05, 12, edge())
+        m.tube(turned(k * 0.425, 1.74, -0.73, -0.12, 0.0, k * -0.12), 0.2, 0.2, 0.12, 12, plate())
+        m.tube(turned(k * 0.435, 1.8, -0.737, -0.12, 0.0, k * -0.12), 0.13, 0.13, 0.03, 12, glow(0xff5a1a, 0.9))
+    }
+    m.cuboid(at(0.0, 1.2, -0.52), 0.8, 0.72, 0.36, 0.1, joint())
+    receipt(mut m, turned(-0.5, 1.02, 0.5, -0.06, -0.12, 0.08), 0.19, 0.5)
+    receipt(mut m, turned(-0.33, 1.1, 0.515, -0.06, 0.0, -0.06), 0.15, 0.34)
+    m
+}
+
+pub fn enforce_head() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    let color = ink(ENFORCE)
+    // A great helm with a T of light.
+    m.cuboid(at(0.0, 0.1, -0.04), 0.88, 0.88, 0.88, 0.34, plate())
+    m.cuboid(at(0.0, -0.06, 0.2), 0.74, 0.56, 0.52, 0.16, glass())
+    m.cuboid(turned(0.0, 0.2, 0.42, 0.3, 0.0, 0.0), 0.84, 0.13, 0.2, 0.05, edge())
+    m.cuboid(at(0.0, 0.05, 0.455), 0.64, 0.13, 0.06, 0.02, glow(0x2fd8ff, 1.7))
+    m.cuboid(at(0.0, -0.13, 0.46), 0.1, 0.27, 0.06, 0.02, glow(0x2fd8ff, 1.7))
+    for i in 0..2u32 {
+        let k = side_of(i)
+        let cheek = turned(k * 0.27, -0.22, 0.38, 0.0, k * 0.42, k * -0.1)
+        m.cuboid(cheek, 0.36, 0.42, 0.2, 0.07, plate())
+        for n in 0..3u32 { m.cuboid(cheek.mul(at(k * (n.to_f32() * 0.08 - 0.08), -0.06, 0.1)), 0.03, 0.18, 0.02, 0.01, joint()) }
+        m.tube(turned(k * 0.46, 0.06, -0.04, 0.0, 0.0, QUARTER), 0.19, 0.19, 0.1, 8, color)
+        m.tube(turned(k * 0.52, 0.06, -0.04, 0.0, 0.0, QUARTER), 0.08, 0.08, 0.05, 8, bone())
+    }
+    // A crest of blades, front to back.
+    for i in 0..6u32 {
+        let k = i.to_f32()
+        let a = 0.55 - k * 0.3
+        let (sa, ca) = std.f32.sin_cos(a)
+        m.cuboid(turned(0.0, 0.1 + ca * 0.56, -0.06 + sa * 0.54, a, 0.0, 0.0), 0.1, 0.3 - std.f32.abs(k - 2.0) * 0.035, 0.13, 0.03, color)
+    }
+    m
+}
+
+pub fn enforce_gun() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    m.cuboid(at(0.0, 0.0, 0.0), 0.36, 0.42, 0.84, 0.1, plate())
+    m.cuboid(turned(0.0, -0.1, -0.5, 0.25, 0.0, 0.0), 0.22, 0.3, 0.5, 0.07, joint())
+    m.cuboid(at(0.0, 0.24, 0.02), 0.1, 0.08, 0.6, 0.03, edge())
+    // Drum and belt.
+    m.tube(turned(0.0, -0.32, 0.16, 0.0, 0.0, QUARTER), 0.26, 0.26, 0.34, 12, edge())
+    m.tube(turned(0.0, -0.32, 0.16, 0.0, 0.0, QUARTER), 0.16, 0.16, 0.38, 12, ink(ENFORCE))
+    for i in 0..5u32 { m.tube(turned(-0.2, 0.1 - i.to_f32() * 0.085, 0.16, QUARTER, 0.0, 0.0), 0.03, 0.035, 0.2, 6, bone()) }
+    m.cuboid(at(0.0, 0.05, 0.56), 0.42, 0.34, 0.32, 0.08, ink(ENFORCE))
+    m
+}
+
+/// The three barrels, around their own axis, so they can spin.
+pub fn enforce_barrel() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    for i in 0..3u32 {
+        let (sa, ca) = std.f32.sin_cos(i.to_f32() * 2.094)
+        let x = sa * 0.12
+        let y = ca * 0.12
+        m.tube(turned(x, y, 1.1, QUARTER, 0.0, 0.0), 0.085, 0.085, 1.0, 10, edge())
+        m.tube(turned(x, y, 1.61, QUARTER, 0.0, 0.0), 0.055, 0.055, 0.04, 10, glow(0x2fd8ff, 1.5))
+    }
+    for z in [0.86f32, 1.2, 1.52] { m.tube(turned(0.0, 0.0, z, QUARTER, 0.0, 0.0), 0.235, 0.235, 0.08, 12, plate()) }
+    m
+}
+
+// Looker, the robot monk: one huge eye, a broken halo, prayer beads and a black robe.
+
+pub fn looker_body() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    let color = ink(LOOKER)
+    m.tube(at(0.0, 0.3, 0.0), 0.46, 0.76, 0.56, 12, cloth())
+    m.tube(at(0.0, 0.045, 0.0), 0.77, 0.79, 0.07, 24, color)
+    m.tube(at(0.0, 0.68, 0.0), 0.4, 0.5, 0.3, 12, cloth())
+    m.tube(at(0.0, 1.03, 0.0), 0.42, 0.37, 0.44, 12, plate())
+    for i in 0..9u32 {
+        let a = (i.to_f32() + 0.5) * TAU / 9.0
+        let (sa, ca) = std.f32.sin_cos(a)
+        m.cuboid(at(sa * 0.62, 0.3, ca * 0.62).mul(math.Mat4.from_rotation_y(a)).mul(math.Mat4.from_rotation_x(-0.49)), 0.07, 0.6, 0.07, 0.03, cloth())
+    }
+    // A bone sash across the chest, and one end hanging down.
+    m.torus(turned(0.0, 1.0, 0.0, QUARTER, 0.52, 0.0), 0.43, 0.075, 6, 24, TAU, paper())
+    m.cuboid(turned(0.24, 0.5, 0.55, -0.36, 0.1, 0.0), 0.2, 0.68, 0.05, 0.02, paper())
+    m.cuboid(turned(0.24, 0.2, 0.665, -0.36, 0.1, 0.0), 0.2, 0.06, 0.06, 0.02, color)
+    m.tube(at(0.0, 0.8, 0.0), 0.44, 0.46, 0.1, 16, color)
+    // Prayer beads.
+    for i in 0..13u32 {
+        let a = i.to_f32() * TAU / 13.0
+        let (sa, ca) = std.f32.sin_cos(a)
+        let drop = std.f32.max(0.0, ca)
+        m.ball(at(sa * 0.41, 1.3 - drop * drop * 0.26, ca * (0.36 + drop * 0.11)), if i == 0 { 0.1 } else { 0.07 }, if i == 0 { glow(0xff4fc8, 1.3) } else { bone() })
+    }
+    m.tube(at(0.0, 1.32, -0.02), 0.44, 0.34, 0.2, 14, cloth())
+    for i in 0..2u32 {
+        let k = side_of(i)
+        m.ball(at(k * 0.44, 1.14, 0.02), 0.19, plate())
+        // Wide sleeves, lined with colour.
+        let arm = turned(k * 0.56, 1.0, 0.24, -1.05, 0.0, k * 0.32)
+        m.tube(arm, 0.14, 0.27, 0.56, 12, cloth())
+        m.tube(arm.mul(at(0.0, -0.27, 0.0)), 0.275, 0.285, 0.06, 12, color)
+        m.ball(arm.mul(at(0.0, -0.34, 0.0)), 0.13, edge())
+    }
+    // The free hand is raised.
+    for i in 0..4u32 { m.cuboid(at(-0.72 + i.to_f32() * 0.055, 1.02, 0.56), 0.04, 0.24, 0.06, 0.02, edge()) }
+    m
+}
+
+pub fn looker_head() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    let color = ink(LOOKER)
+    // A smooth skull split by a seam.
+    m.ellipsoid(at(0.0, 0.08, -0.04), 0.47, 0.52, 0.48, 22, HALF, bone())
+    m.torus(turned(0.0, 0.08, -0.04, 0.0, QUARTER, 0.0), 0.5, 0.025, 6, 28, TAU, joint())
+    m.cuboid(at(0.0, -0.28, 0.08), 0.5, 0.26, 0.5, 0.1, plate())
+    m.tube(turned(0.0, 0.0, 0.38, QUARTER, 0.0, 0.0), 0.36, 0.4, 0.2, 20, plate())
+    m.torus(at(0.0, 0.0, 0.49), 0.33, 0.045, 6, 24, TAU, edge())
+    m.tube(turned(0.0, 0.0, 0.47, QUARTER, 0.0, 0.0), 0.29, 0.29, 0.05, 20, glass())
+    m.tube(turned(0.0, 0.0, 0.5, QUARTER, 0.0, 0.0), 0.2, 0.2, 0.05, 18, glow(0xff4fc8, 1.7))
+    m.tube(turned(0.0, 0.0, 0.53, QUARTER, 0.0, 0.0), 0.08, 0.08, 0.04, 12, flat(0x08090d))
+    for i in 0..3u32 { m.ball(turned(i.to_f32() * 0.11 - 0.11, 0.42, 0.33, 0.0, 0.0, 0.0), 0.035, glow(0xff4fc8, 1.2)) }
+    for i in 0..2u32 {
+        let k = side_of(i)
+        m.tube(turned(k * 0.47, 0.04, -0.04, 0.0, 0.0, QUARTER), 0.2, 0.2, 0.12, 16, plate())
+        m.torus(turned(k * 0.53, 0.04, -0.04, 0.0, QUARTER, 0.0), 0.15, 0.03, 6, 16, TAU, color)
+    }
+    // Cable beard.
+    for i in 0..5u32 {
+        let k = i.to_f32() - 2.0
+        let long = 0.34 - std.f32.abs(k) * 0.06
+        m.cuboid(at(k * 0.1, -0.38 - long * 0.5, 0.3), 0.055, long, 0.055, 0.02, joint())
+        m.cuboid(at(k * 0.1, -0.38 - long, 0.3), 0.07, 0.07, 0.07, 0.02, color)
+    }
+    m.cuboid(turned(0.0, 0.0, -0.46, 0.3, 0.0, 0.0), 0.12, 0.8, 0.08, 0.03, edge())
+    m
+}
+
+pub fn looker_halo() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    // The halo lost a piece, and still turns on.
+    let halo = math.Mat4.IDENTITY
+    m.torus(halo, 0.84, 0.035, 6, 40, 5.3, glow(0xff4fc8, 1.3))
+    m.torus(halo, 0.95, 0.05, 6, 40, 5.3, plate())
+    for i in 0..9u32 {
+        let a = i.to_f32() * 0.6625
+        let (sa, ca) = std.f32.sin_cos(a)
+        m.cuboid(halo.mul(at(ca * 1.02, sa * 1.02, 0.0)).mul(math.Mat4.from_rotation_z(a)), 0.16, 0.07, 0.07, 0.02, bone())
+    }
+    m
+}
+
+pub fn looker_staff() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    m.tube(at(0.0, 0.12, 0.0), 0.05, 0.05, 2.0, 8, edge())
+    for y in [-0.3f32, 0.1, 0.8] { m.tube(at(0.0, y, 0.0), 0.075, 0.075, 0.16, 8, cloth()) }
+    m.tube(at(0.0, 1.06, 0.0), 0.11, 0.06, 0.16, 8, bone())
+    // A ring for the gem, and smaller rings that hang from it.
+    m.torus(turned(0.0, 1.42, 0.0, 0.0, QUARTER, 0.0), 0.33, 0.045, 6, 24, TAU, edge())
+    m.torus(turned(0.0, 1.42, 0.0, 0.0, QUARTER, 0.0), 0.28, 0.018, 6, 24, TAU, ink(LOOKER))
+    spike(mut m, at(0.0, 1.76, 0.0), 0.06, 0.24, bone())
+    for i in 0..2u32 {
+        let k = side_of(i)
+        for n in 0..2u32 { m.torus(turned(0.0, 1.16 + n.to_f32() * 0.2, k * (0.29 + n.to_f32() * 0.12), 0.0, QUARTER + 0.5 * k, 0.0), 0.1, 0.02, 5, 12, TAU, bone()) }
+    }
+    m
+}
+
+// The errors face +Z.
+
+priv fn shell() -> pipe.mesh.Paint { metal(0x2a0a10) }
+priv fn flesh() -> pipe.mesh.Paint { ink(0x1a060a) }
+priv fn claw_paint() -> pipe.mesh.Paint { metal(0x5c3a38) }
+priv fn heat(gain: f32) -> pipe.mesh.Paint { glow(0xff2434, gain) }
+
+/// A bug in overlapping plates, with its light showing between them.
+pub fn mite() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    m.ellipsoid(at(0.0, 0.54, -0.14), 0.45, 0.37, 0.74, 14, HALF, heat(1.8))
+    for i in 0..4u32 {
+        let k = i.to_f32()
+        let size: f32 = match i { 0 => 0.44, 1 => 0.56, 2 => 0.52, _ => 0.36 }
+        let z = 0.36 - k * 0.35
+        m.ellipsoid(turned(0.0, 0.52, z, 0.42, 0.0, 0.0), size, size * 0.86, 0.22, 16, QUARTER * 1.25, shell())
+        if i > 0 { spike(mut m, turned(0.0, 0.5 + size * 0.82, z + 0.03, -0.8, 0.0, 0.0), 0.1, 0.36 - k * 0.04, claw_paint()) }
+    }
+    // Head low, jaws open.
+    m.ellipsoid(at(0.0, 0.46, 0.62), 0.29, 0.24, 0.32, 14, HALF, flesh())
+    m.ellipsoid(turned(0.0, 0.53, 0.6, 0.25, 0.0, 0.0), 0.31, 0.22, 0.33, 14, QUARTER, shell())
+    m.ball(at(0.0, 0.36, 0.82), 0.1, heat(2.2))
+    for i in 0..2u32 {
+        let k = side_of(i)
+        m.ellipsoid(at(k * 0.15, 0.53, 0.86), 0.075, 0.06, 0.06, 8, HALF, heat(3.4))
+        m.ellipsoid(at(k * 0.25, 0.47, 0.77), 0.05, 0.045, 0.045, 8, HALF, heat(2.6))
+        spike(mut m, turned(k * 0.19, 0.32, 0.78, 1.45, 0.0, k * 0.45), 0.065, 0.34, claw_paint())
+    }
+    m
+}
+
+/// One leg of a bug, from the hip outwards along X.
+pub fn bug_leg() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    m.cuboid(turned(0.2, 0.1, 0.0, 0.0, 0.0, 0.5), 0.44, 0.15, 0.16, 0.05, flesh())
+    m.cuboid(turned(0.5, -0.08, 0.0, 0.0, 0.0, -1.2), 0.56, 0.12, 0.13, 0.04, claw_paint())
+    m
+}
+
+/// A folded scythe arm, from its shoulder. It rises before the error strikes.
+pub fn claw() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    m.ball(at(0.0, 0.0, 0.0), 0.12, flesh())
+    m.cuboid(turned(0.0, 0.2, 0.1, 0.46, 0.0, 0.0), 0.12, 0.46, 0.13, 0.04, flesh())
+    m.ball(at(0.0, 0.42, 0.21), 0.095, shell())
+    // The blade bends as it comes down.
+    m.cuboid(turned(0.0, 0.37, 0.43, 0.2, 0.0, 0.0), 0.07, 0.15, 0.5, 0.03, claw_paint())
+    m.cuboid(turned(0.0, 0.31, 0.43, 0.2, 0.0, 0.0), 0.045, 0.045, 0.46, 0.015, heat(1.4))
+    m.tube(turned(0.0, 0.1, 0.79, 2.58, 0.0, 0.0).mul(math.Mat4.from_scale(math.Vec3.new(0.5, 1.0, 1.0))), 0.0, 0.1, 0.56, 6, claw_paint())
+    m
+}
+
+/// A walking furnace: still a block, now with fists, horns and a mouth full of fire.
+pub fn block() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    m.cuboid(at(0.0, 0.95, -0.02), 1.1, 1.1, 1.06, 0.12, shell())
+    m.cuboid(turned(0.0, 1.5, 0.02, 0.06, 0.0, 0.0), 1.3, 0.22, 1.28, 0.08, metal(0x3a1016))
+    m.cuboid(at(0.0, 0.42, 0.0), 1.22, 0.16, 1.18, 0.06, metal(0x3a1016))
+    // The mouth.
+    m.cuboid(at(0.0, 0.76, 0.49), 0.82, 0.36, 0.1, 0.03, heat(2.0))
+    for i in 0..5u32 {
+        let x = i.to_f32() * 0.17 - 0.34
+        spike(mut m, turned(x, 0.97, 0.57, HALF, 0.0, 0.0), 0.085, 0.24, flesh())
+        if i < 4 { spike(mut m, at(x + 0.085, 0.55, 0.57), 0.085, 0.2, flesh()) }
+    }
+    for i in 0..2u32 {
+        let k = side_of(i)
+        m.cuboid(turned(k * 0.27, 1.2, 0.52, 0.0, 0.0, k * 0.4), 0.34, 0.13, 0.08, 0.03, heat(3.2))
+        m.cuboid(turned(k * 0.27, 1.31, 0.55, 0.0, 0.0, k * 0.4), 0.44, 0.11, 0.16, 0.04, metal(0x3a1016))
+        // Horns bend forward.
+        m.tube(turned(k * 0.56, 1.72, 0.1, 0.25, 0.0, k * -0.5), 0.11, 0.16, 0.34, 8, claw_paint())
+        spike(mut m, turned(k * 0.63, 1.84, 0.13, 0.75, 0.0, k * -0.12), 0.115, 0.4, claw_paint())
+        m.cuboid(at(k * 0.3, 0.18, 0.02), 0.36, 0.36, 0.5, 0.1, flesh())
+        // Arms and fists.
+        m.ball(at(k * 0.7, 1.18, 0.02), 0.27, shell())
+        // Cracks that glow down the sides.
+        for n in 0..3u32 { m.cuboid(turned(k * 0.555, 0.72 + n.to_f32() * 0.14, -0.2, 0.0, 0.0, 0.0), 0.03, 0.05, 0.46 - n.to_f32() * 0.1, 0.01, heat(1.6)) }
+    }
+    m
+}
+
+/// The furnace's arm and fist, from its shoulder.
+pub fn fist() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    m.cuboid(turned(0.0, -0.3, 0.1, -0.3, 0.0, 0.0), 0.26, 0.54, 0.3, 0.08, flesh())
+    m.cuboid(at(0.0, -0.66, 0.26), 0.44, 0.42, 0.5, 0.1, shell())
+    for n in 0..3u32 { m.cuboid(at(n.to_f32() * 0.13 - 0.13, -0.64, 0.52), 0.1, 0.19, 0.08, 0.03, claw_paint()) }
+    m
+}
+
+/// A leaking gas sac under a cracked dome.
+pub fn smell() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    let gas = glow(0x9cff2a, 0.5)
+    let dome = metal(0x1c2a12)
+    m.ellipsoid(at(0.0, 0.86, 0.0), 0.47, 0.44, 0.45, 16, HALF, gas)
+    m.ellipsoid(at(0.0, 0.98, -0.04), 0.62, 0.52, 0.6, 18, QUARTER * 1.12, dome)
+    m.torus(turned(0.0, 0.93, -0.04, QUARTER, 0.0, 0.0), 0.6, 0.06, 6, 22, TAU, flesh_green())
+    for i in 0..5u32 {
+        let a = i.to_f32() * TAU / 5.0 + 0.5
+        let (sa, ca) = std.f32.sin_cos(a)
+        let pipe_at = at(sa * 0.34, 1.38, ca * 0.32 - 0.04).mul(math.Mat4.from_rotation_y(a)).mul(math.Mat4.from_rotation_x(0.5))
+        m.tube(pipe_at, 0.1, 0.13, 0.26, 8, flesh_green())
+        m.tube(pipe_at.mul(at(0.0, 0.13, 0.0)), 0.07, 0.07, 0.03, 8, glow(0xb6ff3a, 1.8))
+    }
+    for i in 0..2u32 {
+        let k = side_of(i)
+        m.ellipsoid(turned(k * 0.17, 0.84, 0.42, 0.0, 0.0, k * 0.5), 0.13, 0.085, 0.07, 10, HALF, flat(0x060a04))
+        m.ball(at(k * 0.16, 0.84, 0.47), 0.045, glow(0xd8ff7a, 3.0))
+    }
+    m.ellipsoid(at(0.0, 0.64, 0.4), 0.1, 0.13, 0.07, 10, HALF, flat(0x060a04))
+    // What hangs below.
+    for i in 0..8u32 {
+        let a = i.to_f32() * TAU / 8.0
+        let (sa, ca) = std.f32.sin_cos(a)
+        let long = 0.4 + (i * 5 % 4).to_f32() * 0.06
+        m.tube(turned(sa * 0.3, 0.52 - long * 0.5 + 0.08, ca * 0.28, ca * -0.25, 0.0, sa * 0.25), 0.075, 0.02, long, 6, flesh_green())
+    }
+    m
+}
+priv fn flesh_green() -> pipe.mesh.Paint { ink(0x14200c) }

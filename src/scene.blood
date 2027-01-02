@@ -4,26 +4,32 @@ namespace pipe.scene
 
 pub const FLOATS_PER_INSTANCE: u64 = 16
 pub const MAX_INSTANCES: u64 = 5000
-pub const CAMERA_FLOATS: u64 = 36
+pub const CAMERA_FLOATS: u64 = 40
 
 priv const QUARTER: f32 = 1.570_796_4
-/// Heroes stand a little open to the camera, so their faces show while they attack sideways.
-priv const OPEN_STANCE: f32 = 0.59
-priv const HAZE_COLS: u64 = 62
-priv const HAZE_ROWS: u64 = 27
-priv const RAIN: u32 = 270
-priv const BREACH_RAIN: u32 = 160
+/// Heroes stand a little open to the camera while they attack sideways.
+priv const OPEN_STANCE: f32 = 0.2065
+priv const NOISE: u64 = 1674
 
 /// What the runner has been saying to nobody.
-priv const LOG: str = "[03:12:07] runner 01: signal lost   [03:12:09] runner 02: signal lost   [03:12:44] runner 03: do not merge it   [03:12:45] runner 03: signal lost   [03:13:00] slop detected upstream   reviewed by: nobody   approved by: everybody   last green build: 2191 days ago   humans online: 0   $ whoami   runner 04   $ exit   permission denied   "
+pub const LOG: str = "[03:12:07] runner 01: signal lost   [03:12:09] runner 02: signal lost   [03:12:44] runner 03: do not merge it   [03:12:45] runner 03: signal lost   [03:13:00] slop detected upstream   reviewed by: nobody   approved by: everybody   last green build: 2191 days ago   humans online: 0   $ whoami   runner 04   $ exit   permission denied   "
 
 pub struct Scene {
     lists: Vec<Vec<f32>>
-    camera: [f32; 36]
+    camera: [f32; 40]
     stance: f32 = OPEN_STANCE
     eye_x: f32 = 0.0
     eye_z: f32 = 0.0
-    /// One fixed random value per floor block and per streak.
+    /// Which way the arena's camera looks, and how wide it sees.
+    ahead_x: f32 = 0.0, ahead_z: f32 = -1.0, wide: f32 = 1.0
+    /// How far each breach of the arena has flared up, and the one that lights the roof.
+    flare: [f32; 6] = [0.0; 6]
+    lit: u64 = 0, lit_power: f32 = 0.0
+    /// How the hero and the errors are moving, for the poses in `src/motion.blood`.
+    actor: pipe.motion.Actor
+    critters: Vec<pipe.motion.Critter>
+    foe_now: f32 = 0.0
+    /// Fixed random values.
     noise: Vec<f32>
 }
 
@@ -32,11 +38,11 @@ pub fn Scene.new() -> Scene {
     for _ in 0..pipe.models.COUNT { lists.push([]) }
     let rng = pipe.rng.Rng.new(77)
     let noise: Vec<f32> = []
-    for _ in 0..HAZE_COLS * HAZE_ROWS { noise.push(rng.unit()) }
-    Scene { lists, camera: [0.0; 36], noise }
+    for _ in 0..NOISE { noise.push(rng.unit()) }
+    Scene { lists, camera: [0.0; 40], noise, actor: pipe.motion.Actor.new(), critters: [] }
 }
 
-priv fn Scene.put(mut s: Scene, model: pipe.models.Model, m: math.Mat4, c: pipe.fx.Tint, extra: f32) {
+pub fn Scene.put(mut s: Scene, model: pipe.models.Model, m: math.Mat4, c: pipe.fx.Tint, extra: f32) {
     let list = model.id()
     let cells: [f32; 16] = [
         m.x_axis.x, m.x_axis.y, m.x_axis.z, m.y_axis.x, m.y_axis.y, m.y_axis.z,
@@ -46,279 +52,156 @@ priv fn Scene.put(mut s: Scene, model: pipe.models.Model, m: math.Mat4, c: pipe.
     for v in cells { s.lists[list].push(v) }
 }
 
-priv fn white() -> pipe.fx.Tint { pipe.fx.Tint { r: 1.0, g: 1.0, b: 1.0 } }
+pub fn white() -> pipe.fx.Tint { pipe.fx.Tint { r: 1.0, g: 1.0, b: 1.0 } }
 priv fn at(x: f32, y: f32, z: f32) -> math.Mat4 { pipe.mesh.at(x, y, z) }
 priv fn turned(x: f32, y: f32, z: f32, rx: f32, ry: f32, rz: f32) -> math.Mat4 { pipe.mesh.turned(x, y, z, rx, ry, rz) }
-priv fn scaled(x: f32, y: f32, z: f32) -> math.Mat4 { math.Mat4.from_scale(math.Vec3.new(x, y, z)) }
+pub fn scaled(x: f32, y: f32, z: f32) -> math.Mat4 { math.Mat4.from_scale(math.Vec3.new(x, y, z)) }
+
+/// At a point, turned to face the camera.
+pub fn facing(g: pipe.sim.Game, x: f32, y: f32, z: f32) -> math.Mat4 {
+    let tilt = std.f32.atan2(g.feel.height - g.feel.aim_y, g.feel.back + g.feel.ahead)
+    at(x, y, z).mul(math.Mat4.from_rotation_y(g.cam.turn)).mul(math.Mat4.from_rotation_x(-tilt))
+}
+
+/// The same, a little closer to the camera.
+pub fn facing_near(g: pipe.sim.Game, x: f32, y: f32, z: f32) -> math.Mat4 {
+    let q = g.fx.beside(math.Vec3.new(x, y, z), 0.0, pipe.symbols.IN_FRONT)
+    facing(g, q.x, q.y, q.z)
+}
 
 /// A soft round mark lying on the floor.
-priv fn Scene.on_floor(mut s: Scene, model: pipe.models.Model, x: f32, y: f32, z: f32, w: f32, d: f32, c: pipe.fx.Tint, extra: f32) {
+pub fn Scene.on_floor(mut s: Scene, model: pipe.models.Model, x: f32, y: f32, z: f32, w: f32, d: f32, c: pipe.fx.Tint, extra: f32) {
     s.put(model, turned(x, y, z, -QUARTER, 0.0, 0.0).mul(scaled(w, d, 1.0)), c, extra)
 }
 
 /// Builds the frame. `calm` keeps the camera and the picture nearly still.
 pub fn Scene.build(mut s: Scene, g: pipe.sim.Game, dt: f32, aspect: f32, calm: bool) {
     for list in mut s.lists { list.clear() }
-    s.aim_camera(g, dt, aspect, calm)
-    s.put(.Room, math.Mat4.IDENTITY, white(), 0.0)
-    s.put(.Screen, turned(-0.35, 3.05, pipe.room.WALL_Z + 0.42, 0.1, 0.0, 0.0).mul(scaled(2.24, 1.31, 1.0)), white(), 0.0)
-    s.put_signs(g)
-    s.put_traffic(g)
-    s.put_words(g)
-    s.put_deploy_light(g)
-    s.put_haze(g)
-    s.put_rain(g)
-    if g.phase is .Playing | .TimedOut && g.stage.hero { s.put_hero(g, dt) }
-    if g.phase is .Cleared { s.put_hero(g, dt) }
+    let f = g.feel
+    let c = g.cam
+    // Before a run the camera drifts round the start.
+    if g.phase is .Ready { c.turn += std.f32.sin(g.now * 0.2) * 0.25 }
+    let power = g.fx.shake * g.fx.shake * (if calm { 0.05 } else { 0.5 * std.f32.min(2.0, pipe.fx.combo_shake(g.streak)) })
+    // A close camera needs less of it.
+    let close = std.f32.min(1.0, f.back / 8.0)
+    power *= close
+    let kick = g.fx.kick.scale((if calm { 0.05 } else { 0.7 }) * close)
+    let (sx, sz) = c.to_map(std.f32.sin(g.now * 71.0) * power, 0.0)
+    let sy = std.f32.sin(g.now * 83.0 + 2.0) * power
+    let roll = std.f32.sin(g.now * 57.0 + 1.0) * power * 0.04
+    let eye = c.eye(f).add(math.Vec3.new(sx + kick.x, sy, sz + kick.y))
+    let focus = c.focus(f).add(math.Vec3.new(sx * 0.5 + kick.x, sy * 0.5, sz * 0.5 + kick.y))
+    let (rx, rz) = c.to_map(std.f32.sin(roll), 0.0)
+    let view = math.Mat4.look_at_rh(eye, focus, math.Vec3.new(rx, std.f32.cos(roll), rz))
+    let clip = math.Mat4.perspective_rh_no(f.fov * (1.0 + f.widen * c.widen), aspect, 0.4, 140.0).mul(view)
+    s.set_camera(g, clip, eye, calm, s.breach_lamp(g, dt, calm))
+    s.eye_x = eye.x
+    s.eye_z = eye.z
+    let (ax, az) = c.to_map(0.0, -1.0)
+    s.ahead_x = ax
+    s.ahead_z = az
+    s.wide = std.f32.tan(f.fov * (1.0 + f.widen * c.widen) * 0.5) * aspect
+    s.put_arena(g, calm)
+    s.put_names(g)
+    s.put_data(g)
+    s.put_hero(g, dt)
     s.put_foes(g)
     s.put_effects(g)
-    s.put_reflections(g)
+    s.on_floor(.Pool, g.player.x, 0.065, g.player.z, 3.4, 3.0, pipe.fx.Tint.hex(g.player.hero.color(), 0.3), 0.0)
 }
 
-priv fn Scene.aim_camera(mut s: Scene, g: pipe.sim.Game, dt: f32, aspect: f32, calm: bool) {
-    let playing = !(g.phase is .Ready)
-    let want_x = if playing { g.player.x * 0.55 } else { std.f32.sin(g.now * 0.25) * 1.6 }
-    let want_z = if playing { g.player.z * 0.18 } else { 0.0 }
-    let follow = std.f32.min(1.0, dt * 4.5)
-    s.eye_x += (want_x - s.eye_x) * follow
-    s.eye_z += (want_z - s.eye_z) * follow
-    let power = g.fx.shake * g.fx.shake * (if calm { 0.08 } else { 0.85 * (if g.stage.on { 1.0 } else { pipe.fx.combo_shake(g.streak) }) })
-    let kick = g.fx.kick.scale(if calm { 0.08 } else { 1.0 })
-    let sx = std.f32.sin(g.now * 71.0) * power
-    let sy = std.f32.sin(g.now * 83.0 + 2.0) * power
-    let roll = std.f32.sin(g.now * 57.0 + 1.0) * power * 0.045
-    // Intro: blend towards the directed camera.
-    let c = g.stage
-    let w = c.weight * c.weight * (3.0 - 2.0 * c.weight)
-    let near = if w > 0.0 { 0.6 } else { 2.0 }
-    let eye = math.Vec3.new(std.f32.lerp(s.eye_x, c.eye_x, w) + sx + kick.x, std.f32.lerp(9.2, c.eye_y, w) + sy, std.f32.lerp(14.9 + s.eye_z, c.eye_z, w) + kick.y)
-    let focus = math.Vec3.new(std.f32.lerp(s.eye_x, c.focus_x, w) + sx * 0.5 + kick.x, std.f32.lerp(1.2, c.focus_y, w) + sy * 0.5, std.f32.lerp(s.eye_z - 0.9, c.focus_z, w) + kick.y)
-    let view = math.Mat4.look_at_rh(eye, focus, math.Vec3.new(std.f32.sin(roll), std.f32.cos(roll), 0.0))
-    let clip = math.Mat4.perspective_rh_no(std.f32.lerp(0.506, c.fov, w), aspect, near, 60.0).mul(view)
-    let danger = !g.stage.on && g.phase is .Playing && g.clock < 15.0
+/// `breach` is the place of the red lamp and its power.
+priv fn Scene.set_camera(mut s: Scene, g: pipe.sim.Game, clip: math.Mat4, eye: math.Vec3, calm: bool, breach: math.Vec4) {
+    let danger = g.phase is .Playing && g.clock < 15.0
     let flicker = if danger && !calm { 0.86 + 0.14 * std.f32.sin(g.now * 9.0) } else { 1.0 }
-    let glow = pipe.fx.Tint.hex(g.player.hero.color(), if g.stage.hero { 1.0 } else { 0.0 })
-    let cells: [f32; 36] = [
+    let glow = pipe.fx.Tint.hex(g.player.hero.color(), 1.0)
+    let lamp = g.fx.beside(math.Vec3.new(g.player.x, 2.6, g.player.z), 0.0, 1.0)
+    let cells: [f32; 40] = [
         clip.x_axis.x, clip.x_axis.y, clip.x_axis.z, clip.x_axis.w,
         clip.y_axis.x, clip.y_axis.y, clip.y_axis.z, clip.y_axis.w,
         clip.z_axis.x, clip.z_axis.y, clip.z_axis.z, clip.z_axis.w,
         clip.w_axis.x, clip.w_axis.y, clip.w_axis.z, clip.w_axis.w,
         eye.x, eye.y, eye.z, g.corruption,
-        g.player.x, 2.6, g.player.z + 1.0, 0.0,
+        lamp.x, lamp.y, lamp.z, g.fx.turn,
         glow.r, glow.g, glow.b, g.now,
         g.fx.blast.x, g.fx.blast.y, g.fx.blast.z, g.fx.blast_light,
         g.fx.blast_tint.r, g.fx.blast_tint.g, g.fx.blast_tint.b, flicker,
+        breach.x, breach.y, breach.z, breach.w,
     ]
     s.camera = cells
 }
 
-/// Neon signs. The extra value is the sign's place in the picture made by `web/looks.js`.
-priv fn Scene.put_signs(mut s: Scene, g: pipe.sim.Game) {
-    let wall = pipe.room.WALL_Z
-    // One tube on the blink.
-    let bad = if std.f32.fract(g.now * 0.31) > 0.93 && std.f32.fract(g.now * 9.0) > 0.5 { 0.25 } else { 1.0 }
-    s.sign(-8.5, 3.5, wall + 0.1, 2.5, 1.25, 1.0, 1.0)
-    s.sign(-10.1, 2.4, wall + 0.1, 0.5, 4.0, 5.0, bad)
-    s.sign(7.8, 2.5, wall + 0.1, 0.52, 4.16, 6.0, 1.0)
-    s.sign(9.3, 0.9, -7.7, 3.4, 1.7, 2.0, bad)
-    s.sign(0.9, 1.0, -7.6, 3.2, 1.6, 4.0, 1.0)
-    s.sign(-13.2, 0.6, -7.6, 3.2, 1.6, 3.0, 1.0)
-    s.sign(12.9, 1.2, -7.6, 0.7, 5.6, 7.0, 1.0)
-    s.sign(-5.6, -0.4, -7.6, 0.7, 5.6, 8.0, 1.0)
-}
-
-priv fn Scene.sign(mut s: Scene, x: f32, y: f32, z: f32, w: f32, h: f32, id: f32, gain: f32) {
-    s.put(.Screen, at(x, y, z).mul(scaled(w, h, 1.0)), pipe.fx.Tint { r: gain, g: gain, b: gain }, id)
-}
-
 /// One terminal symbol. The page draws extra values from 100 up as characters.
-priv fn Scene.glyph(mut s: Scene, place: math.Mat4, size: f32, code: u32, c: pipe.fx.Tint) {
+pub fn Scene.glyph(mut s: Scene, place: math.Mat4, size: f32, code: u32, c: pipe.fx.Tint) {
     if code > 32 && code < 127 { s.put(.Screen, place.mul(scaled(size * 0.6, size, 1.0)), c, 68.0 + code.to_f32()) }
 }
 
 /// A line of terminal text, written along the X axis of `place`.
-priv fn Scene.write(mut s: Scene, place: math.Mat4, size: f32, text: str, shown: f32, c: pipe.fx.Tint) {
+pub fn Scene.write(mut s: Scene, place: math.Mat4, size: f32, text: str, shown: f32, c: pipe.fx.Tint) {
     for i in 0..text.len() {
         if i.to_f32() < shown { s.glyph(place.mul(at(i.to_f32() * size * 0.62, 0.0, 0.0)), size, text.byte(i).to_u32(), c) }
     }
 }
 
 /// A symbol picked by chance, changing a few times a second.
-priv fn Scene.junk(s: Scene, g: pipe.sim.Game, i: u64, pace: f32) -> u32 {
+pub fn Scene.junk(s: Scene, g: pipe.sim.Game, i: u64, pace: f32) -> u32 {
     let beat = std.f32.floor(g.now * pace + s.noise[i % 1600] * 20.0)
     33 + std.f32.floor(std.f32.fract(s.noise[(i * 7 + 13) % 1600] * 31.0 + beat * 0.618_034) * 93.0).to_u32()
 }
 
-/// Text in the scene: what this place is, and what happened to it.
-priv fn Scene.put_words(mut s: Scene, g: pipe.sim.Game) {
-    let wall = pipe.room.WALL_Z
-    let red = pipe.fx.Tint.hex(0xe0202c, 1.0)
-    let bone = pipe.fx.Tint.hex(0xffc9ae, 0.85)
-    // The log running along the roof edge. It goes dark behind the two gates.
-    let along = g.now * 3.2
-    let first = std.f32.floor(along).to_u64()
-    for i in 0..94u64 {
-        let x = -14.0 + (i.to_f32() - std.f32.fract(along)) * 0.3
-        if std.f32.abs(x - pipe.room.BREACH_X) > 2.05 && std.f32.abs(x - pipe.room.DEPLOY_X) > 2.05 {
-            s.glyph(at(x, 0.83, wall + 0.03), 0.44, LOG.byte((first + i) % LOG.len()).to_u32(), red)
-        }
-    }
-    // Names over the gates.
-    s.write(at(pipe.room.DEPLOY_X - 0.78, 4.25, wall + 0.45), 0.5, "DEPLOY", 9.0, bone)
-    if g.phase is .Cleared { s.write(at(pipe.room.DEPLOY_X - 0.78, 1.1, wall + 0.2), 0.3, "exit 0", 9.0, pipe.fx.Tint.hex(0x2dff8f, 1.2)) }
-    else { s.write(at(pipe.room.DEPLOY_X - 0.78, 1.1, wall + 0.2), 0.3, "exit 1", 9.0, red) }
-    let name = "/dev/null"
-    for i in 0..name.len() {
-        // The breach keeps losing letters of its own name.
-        let slip = std.f32.fract(s.noise[i + 50] + std.f32.floor(g.now * 6.0) * 0.377) < 0.08 + g.corruption * 0.22
-        let code = if slip { s.junk(g, i, 9.0) } else { name.byte(i).to_u32() }
-        s.glyph(at(pipe.room.BREACH_X - 1.24 + i.to_f32() * 0.31, 4.25, wall + 0.45), 0.5, code, pipe.fx.Tint.hex(0xff1626, 1.8))
-    }
-    // Worn paint on the roof.
-    let paint = pipe.fx.Tint.hex(0x9a6a5c, 0.42)
-    let floor = math.Mat4.from_rotation_x(-QUARTER)
-    s.write(at(-6.4, 0.03, 3.1).mul(floor), 0.8, "RUNNER 04", 99.0, paint)
-    s.write(at(1.9, 0.03, 2.2).mul(floor), 0.42, "$ git blame", 99.0, paint)
-    s.write(at(1.9, 0.03, 2.75).mul(floor), 0.42, "> no humans found", 99.0, paint)
-    s.write(at(-9.6, 0.03, -1.6).mul(floor), 0.42, "lint > types > lookup > deploy", 99.0, paint)
-    // Each error types out its name as it climbs in.
+/// Each error types out its name as it climbs in.
+priv fn Scene.put_names(mut s: Scene, g: pipe.sim.Game) {
     for f in g.foes {
         if f.age < 1.3 {
             let label = match f.kind { .Mite => "typo", .Bug => "NaN", .Block => "TS2322", .Smell => "TODO" }
             let c = if f.kind is .Smell { pipe.fx.Tint.hex(0xb6ff3a, 1.0) } else { pipe.fx.Tint.hex(0xff5560, 1.5) }
             let half = label.len().to_f32() * 0.12
-            s.write(turned(f.x - half, f.y + 2.0 * f.kind.size() + 0.3, f.z, -0.45, 0.0, 0.0), 0.4, label, f.age * 14.0, c)
+            s.write(facing(g, f.x - half, f.y + 2.0 * f.kind.size() + 0.3, f.z), 0.4, label, f.age * 14.0, c)
         }
     }
 }
 
-/// Light on the move: flying cars and rain.
-priv fn Scene.put_traffic(mut s: Scene, g: pipe.sim.Game) {
-    for i in 0..44u64 {
-        let away = i % 2 == 0
-        let q = std.f32.fract(s.noise[i] + g.now * (0.035 + s.noise[i + 60] * 0.02))
-        let x = (if away { q } else { 1.0 - q }) * 56.0 - 28.0
-        let far = i % 4 > 1
-        let c = if away { pipe.fx.Tint.hex(0xffb48c, 1.1) } else { pipe.fx.Tint.hex(0xb80f1a, 1.2) }
-        let y = (if far { -7.0 } else { -2.6 }) + (if away { 0.0 } else { 0.7 }) + s.noise[i + 120] * 0.4
-        s.put(.Streak, at(x, y, if far { -23.0 } else { -13.2 }).mul(scaled(0.55, 0.07, 0.1)), c, 0.0)
-    }
-    let drop = pipe.fx.Tint.hex(0xc49a98, 0.3)
-    for i in 0..230u64 {
-        let q = std.f32.fract(s.noise[i + 300] + g.now * (1.5 + s.noise[i + 600] * 0.6))
-        let x = s.eye_x + (s.noise[i + 900] - 0.5) * 26.0
-        let y = 8.0 - q * 8.0
-        s.put(.Streak, turned(x + y * 0.06, y, s.noise[i + 1200] * 10.0 - 4.5, 0.0, 0.0, -0.06).mul(scaled(0.014, 0.55, 0.014)), drop, 0.0)
-    }
+pub fn data_red(i: u32) -> pipe.fx.Tint {
+    match i % 3 { 0 => pipe.fx.Tint.hex(0xff0f20, 0.6), 1 => pipe.fx.Tint.hex(0xff0f20, 1.1), _ => pipe.fx.Tint.hex(0xff1626, 1.7) }
 }
 
-/// The tick over the Deploy door: red until the build is clean.
-priv fn Scene.put_deploy_light(mut s: Scene, g: pipe.sim.Game) {
-    let c = if g.phase is .Cleared { pipe.fx.Tint.hex(0x2dff8f, 1.7) } else { pipe.fx.Tint.hex(0xff2a3c, 0.9) }
-    let x = pipe.room.DEPLOY_X
-    let z = pipe.room.WALL_Z + 0.12
-    s.put(.Streak, turned(x - 0.25, 1.9, z, 0.0, 0.0, 0.75).mul(scaled(0.14, 0.5, 0.08)), c, 0.0)
-    s.put(.Streak, turned(x + 0.22, 2.05, z, 0.0, 0.0, -0.7).mul(scaled(0.14, 0.95, 0.08)), c, 0.0)
-}
-
-/// Blocks growing out of the floor around the breach. Smashes send waves through them.
-priv fn Scene.put_haze(mut s: Scene, g: pipe.sim.Game) {
-    let shades: [pipe.fx.Tint; 4] = [
-        pipe.fx.Tint.hex(0x0a0304, 1.0), pipe.fx.Tint.hex(0x240709, 1.0), pipe.fx.Tint.hex(0x641018, 1.0), pipe.fx.Tint.hex(0xff5560, 1.0),
-    ]
-    let spread = g.corruption * 8.6
-    for col in 0..HAZE_COLS {
-        let x = -5.5 + col.to_f32() * 0.27
-        for row in 0..HAZE_ROWS {
-            let z = -3.7 + row.to_f32() * 0.3
-            let n = s.noise[col * HAZE_ROWS + row]
-            let far = std.f32.hypot((x - pipe.room.BREACH_X) * 0.8, z + 3.8)
-            let a = std.f32.clamp((spread - far + (n - 0.5) * 2.6) / 3.2, 0.0, 1.0)
-            if a > 0.02 {
-                let y = a * (n * n * 0.5 + 0.05) * (1.0 + 0.3 * std.f32.sin(g.now * 2.0 + n * 40.0))
-                for r in g.fx.ripples {
-                    let q = std.f32.hypot(x - r.x, z - r.z) - r.age * 8.0
-                    y += std.f32.exp(q * q * -2.2) * (1.0 - r.age / 0.6) * 0.8 * r.force * (0.4 + n)
-                }
-                let burnt: f32 = 0.0
-                for b in g.fx.scorches { burnt = std.f32.max(burnt, burn_at(b, x, z)) }
-                y *= 1.0 - 0.9 * burnt
-                let shade = if burnt > 0.3 { shades[0] } else if n > 0.965 { shades[3] } else if n > 0.8 { shades[2] } else if n > 0.35 { shades[1] } else { shades[0] }
-                if n > 0.955 && a > 0.4 && burnt < 0.3 {
-                    s.glyph(turned(x, y + 0.16, z, -0.45, 0.0, 0.0), 0.36, s.junk(g, col * HAZE_ROWS + row, 3.0), pipe.fx.Tint.hex(0xff2a3c, 1.5))
-                }
-                s.put(.Cube, at(x, y * 0.5 - 0.004, z).mul(scaled(0.25, y, 0.28)), shade, 0.0)
-            }
-        }
-    }
-}
-
-/// How burnt the floor is at a point, from 0 to 1.
-priv fn burn_at(b: pipe.fx.Scorch, x: f32, z: f32) -> f32 {
-    let (ux, uz) = std.f32.sin_cos(b.yaw)
-    let dx = x - b.x
-    let dz = z - b.z
-    let along = (dx * ux + dz * uz) / (2.3 * b.size * b.long)
-    let across = (dx * uz - dz * ux) / (1.3 * b.size)
-    std.f32.clamp(2.0 - 2.0 * std.f32.hypot(along, across), 0.0, 1.0) * std.f32.min(1.0, b.life * 3.0)
-}
-
-/// Red data falling through the breach and off every error.
-priv fn Scene.put_rain(mut s: Scene, g: pipe.sim.Game) {
-    let reds: [pipe.fx.Tint; 3] = [pipe.fx.Tint.hex(0xff0f20, 0.6), pipe.fx.Tint.hex(0xff0f20, 1.1), pipe.fx.Tint.hex(0xff1626, 1.7)]
-    for i in 0..RAIN {
+/// Red data falling off every error.
+priv fn Scene.put_data(mut s: Scene, g: pipe.sim.Game) {
+    if g.foes.len() == 0 { return }
+    for i in 160..270u32 {
         let k = i.to_u64() * 3
         let a = s.noise[k]
         let b = s.noise[k + 1]
         let q = s.noise[k + 2]
         let length = (0.3 + q * 1.6) * 0.5
-        let shade = reds[(i % 3).to_u64()]
-        if i < BREACH_RAIN {
-            if a < g.corruption * 1.6 {
-                let fall = std.f32.fract(g.now * (0.35 + q * 0.9) + b * 4.0)
-                let x = pipe.room.BREACH_X + (q - 0.5) * 3.0
-                // Most of it falls as symbols.
-                if i % 4 != 0 {
-                    s.glyph(turned(x, std.f32.max(3.6 - fall * 3.6, 0.15), pipe.room.WALL_Z + 0.2 + b * b * 2.2, -0.3, 0.0, 0.0), 0.2 + q * 0.16, s.junk(g, i.to_u64() + 200, 5.0), shade)
-                } else { s.put(.Streak, at(x, std.f32.max(3.6 - fall * 3.6, length), pipe.room.WALL_Z + 0.2 + b * b * 2.2).mul(scaled(0.035, length, 0.035)), shade, 0.0) }
-            }
-        } else if g.foes.len() > 0 {
-            let f: pipe.sim.Foe = g.foes[i.to_u64() % g.foes.len()]
-            let size = f.kind.size()
-            let fall = std.f32.fract(g.now * (0.8 + q) + a * 3.0)
-            let y = f.y + 1.9 * size - fall * 1.6
-            let px = f.x + (a - 0.5) * 1.3 * size
-            let pz = f.z + (b - 0.5) * size
-            if i % 3 != 0 {
-                s.glyph(turned(px, std.f32.max(y, 0.15), pz + 0.4 * size, -0.45, 0.0, 0.0), 0.16 + q * 0.12, s.junk(g, i.to_u64() + 700, 6.0), shade)
-            } else { s.put(.Streak, at(f.x + (a - 0.5) * 1.3 * size, std.f32.max(y, length * 0.6), f.z + (b - 0.5) * size).mul(scaled(0.035, length, 0.035)), shade, 0.0) }
-        }
+        let f: pipe.sim.Foe = g.foes[i.to_u64() % g.foes.len()]
+        let size = f.kind.size()
+        let fall = std.f32.fract(g.now * (0.8 + q) + a * 3.0)
+        let y = f.y + 1.9 * size - fall * 1.6
+        let px = f.x + (a - 0.5) * 1.3 * size
+        let pz = f.z + (b - 0.5) * size
+        if i % 3 != 0 {
+            let near = g.fx.beside(math.Vec3.new(px, std.f32.max(y, 0.15), pz), 0.0, 0.4 * size)
+            s.glyph(facing(g, near.x, near.y, near.z), 0.16 + q * 0.12, s.junk(g, i.to_u64() + 700, 6.0), data_red(i))
+        } else { s.put(.Streak, at(px, std.f32.max(y, length * 0.6), pz).mul(scaled(0.035, length, 0.035)), data_red(i), 0.0) }
     }
 }
 
 priv fn Scene.put_foes(mut s: Scene, g: pipe.sim.Game) {
     for i in 0..g.foes.len() {
         let f: pipe.sim.Foe = g.foes[i]
-        let k = i.to_f32()
         let grow = std.f32.min(1.0, f.age / 0.25)
         let hit = f.flash > 0.0
-        let squash = if hit { f.flash_power } else { 0.0 }
         let wind = std.f32.clamp(f.windup / pipe.sim.WINDUP, 0.0, 1.0)
         let size = f.kind.size() * grow
-        let wide = size * (if hit { 1.0 + 0.22 * squash } else { 1.0 + wind * 0.16 })
-        let tall = size * (if hit { 1.0 - 0.24 * squash } else { 1.0 + wind * 0.22 })
-        let hop = if wind > 0.0 { 0.0 } else { std.f32.abs(std.f32.sin(g.now * 13.0 + k)) * 0.09 }
-        let place = turned(f.x, f.y + hop, f.z, 0.0, f.yaw, 0.0)
-            .mul(math.Mat4.from_rotation_x(f.y * 0.8 - wind * 0.45))
-            .mul(math.Mat4.from_rotation_z(std.f32.sin(g.now * 12.0 + k) * 0.06 + f.y * 0.5))
-            .mul(scaled(wide, tall, wide))
-        let model: pipe.models.Model = match f.kind { .Mite | .Bug => .Mite, .Block => .Block, .Smell => .Smell }
         // White when hit. Below zero is the amber warning of an error about to strike.
         let flash = if hit { f.flash_power } else if wind > 0.0 { -0.18 - 0.3 * wind } else { 0.0 }
-        s.put(model, place, white(), flash)
+        s.act_foe(g, f, std.f32.clamp(g.now - s.foe_now, 0.0, 0.05), flash)
         if !(f.property is .Clean) { s.put_property(g, f, i, grow) }
         s.on_floor(.Shade, f.x, 0.05, f.z, 1.7 * size, 1.3 * size, white(), 0.75 - std.f32.min(0.5, f.y * 0.2))
     }
+    s.forget_critters()
+    s.foe_now = g.now
 }
 
 /// The shield of a property, written in terminal text: loops of `goto`, a box around `any`, or a diamond
@@ -329,7 +212,8 @@ priv fn Scene.put_property(mut s: Scene, g: pipe.sim.Game, f: pipe.sim.Foe, i: u
     let c = pipe.fx.Tint.hex(f.property.color(), 1.5 + 2.0 * bump)
     let text = f.property.text()
     // Upright and facing the camera, just in front of the error.
-    let face = turned(f.x, f.y + 0.85 * f.kind.size(), f.z + 0.55 * f.kind.size(), -0.45, 0.0, 0.0)
+    let front = g.fx.beside(math.Vec3.new(f.x, f.y + 0.85 * f.kind.size(), f.z), 0.0, 0.55 * f.kind.size())
+    let face = facing(g, front.x, front.y, front.z)
     if f.property is .Any {
         // +- any -+ on top, and plain below.
         let top = "+- any -+"
@@ -382,12 +266,9 @@ priv fn Scene.put_property(mut s: Scene, g: pipe.sim.Game, f: pipe.sim.Foe, i: u
 
 priv fn Scene.put_hero(mut s: Scene, g: pipe.sim.Game, dt: f32) {
     let p = g.player
-    let t = g.now
-    let facing = if std.f32.sin(p.aim) < -0.15 { -OPEN_STANCE } else { OPEN_STANCE }
+    let facing = if std.f32.sin(p.aim - g.fx.turn) < -0.15 { -OPEN_STANCE } else { OPEN_STANCE }
     s.stance += (facing - s.stance) * std.f32.min(1.0, dt * 18.0)
     let turn = s.stance
-    let pace = std.f32.min(1.0, std.f32.hypot(p.vx, p.vz) / 2.5)
-    let run = if p.act is .Run | .Cut { pace } else { 0.0 }
     let size: f32 = match p.hero { .Lin => 1.22, .Enforce => 1.32, .Looker => 1.27 }
     let wide = size
     let tall = size
@@ -396,57 +277,38 @@ priv fn Scene.put_hero(mut s: Scene, g: pipe.sim.Game, dt: f32) {
         wide = size * std.f32.max(0.06, k)
     }
     if p.act is .Jump && p.t > 0.55 { tall = size * (1.0 - 0.25 * std.f32.sin(std.f32.min(1.0, (p.t - 0.55) / 0.22) * std.f32.PI)) }
-    let bob = std.f32.abs(std.f32.sin(t * 13.0)) * 0.1 * run * (if p.hero is .Looker { 0.4 } else { 1.0 })
-    let float_up = if p.hero is .Looker { 0.06 + std.f32.sin(t * 2.0) * 0.05 } else { 0.0 }
-    let root = turned(p.x, p.y + bob + float_up, p.z, 0.0, p.aim - turn, 0.0)
-        .mul(math.Mat4.from_rotation_x(0.14 * run))
-        .mul(scaled(wide, tall, wide))
     // Flicker while safe after a hit.
     let flash = if p.safe > 0.0 && std.f32.fract(p.safe * 5.0) > 0.5 { 0.5 } else { 0.0 }
+    s.actor = s.actor.follow(g, turn, size, wide, tall)
     match p.hero {
-        .Lin => s.put_lin(p, root, turn, run, t, flash),
-        .Enforce => s.put_enforce(g, root, turn, t, flash, g.reload_progress(.Enforce)),
-        .Looker => s.put_looker(g, root, turn, flash),
+        .Lin => s.act_lin(g, flash)
+        .Enforce => {
+            s.act_enforce(g, flash)
+            s.put_boosters(g, turned(p.x, p.y, p.z, 0.0, p.aim - turn, 0.0).mul(scaled(wide, tall, wide)))
+        }
+        .Looker => s.put_looker(g, flash)
     }
     s.on_floor(.Shade, p.x, 0.055, p.z, 2.3, 1.7, white(), 0.8 - std.f32.min(0.55, p.y * 0.2))
 }
 
-priv fn Scene.put_lin(mut s: Scene, p: pipe.sim.Player, root: math.Mat4, turn: f32, run: f32, t: f32, flash: f32) {
-    let dashing = p.act is .Dash
-    s.put(.LinBody, root, white(), flash)
-    s.put(.LinHead, root.mul(turned(0.0, 1.68, 0.0, -0.12, 0.0, 0.0)), white(), flash)
-    let sway = 0.15 + std.f32.sin(t * 9.0) * 0.1 + 0.7 * run + (if dashing { 1.0 } else { 0.0 })
-    s.put(.LinCape, root.mul(turned(0.0, 1.18, -0.24, sway, 0.0, 0.0)), white(), flash)
-    let lift: f32 = -0.3
-    let swing: f32 = 0.0
-    let thrust: f32 = 0.0
-    if p.act is .Cut {
-        let e = std.f32.min(1.0, p.t / 0.125)
-        // Extra slashes repeat the first three swings; the last one is always the thrust.
-        let left = if p.charges[0] == 0 { 0u32 } else { (p.charges[0] - 1) % 3 + 1 }
-        lift = (match left { 3 => -0.7, 2 => 0.5, 1 => -0.3, _ => 0.0 }) * (1.0 - e)
-        swing = (match left { 3 => 1.0, 2 => -1.0, 1 => 0.7, _ => 0.0 }) * (1.0 - 2.0 * e)
-        thrust = (if left == 0 { 0.5 } else { 0.2 }) * std.f32.sin(e * std.f32.PI)
-    }
-    if dashing { lift = 0.0 }
-    let arm = root.mul(at(0.36, 1.0, 0.12)).mul(math.Mat4.from_rotation_y(turn + swing)).mul(turned(0.0, 0.0, thrust, lift, 0.0, 0.0))
-    s.put(.LinArm, arm, white(), flash)
+/// A lost runner, sitting where they stopped.
+pub fn Scene.put_fallen(mut s: Scene, place: math.Mat4) {
+    let dim = pipe.fx.Tint { r: 0.28, g: 0.2, b: 0.2 }
+    let root = place.mul(scaled(1.08, 1.08, 1.08))
+    let body = root.mul(turned(0.0, 0.17, 0.0, -0.34, 0.0, 0.1)).mul(at(0.0, -0.6, 0.0))
+    s.put(.LinBody, body, dim, 0.0)
+    s.put(.LinHead, body.mul(turned(0.03, 1.58, 0.14, 0.85, 0.1, 0.34)), pipe.fx.Tint { r: 0.1, g: 0.07, b: 0.07 }, 0.0)
+    s.put(.LinFree, body.mul(turned(-0.47, 1.06, 0.02, 0.3, 0.0, -0.1)), dim, 0.0)
+    s.put(.LinLeg, root.mul(turned(-0.17, 0.2, 0.05, -1.4, -0.25, 0.0)), dim, 0.0)
+    s.put(.LinLeg, root.mul(turned(0.19, 0.2, 0.05, -1.5, 0.35, 0.0)), dim, 0.0)
+    s.put(.LinArm, root.mul(turned(0.62, 0.12, 0.1, 0.06, 1.0, 0.0)), pipe.fx.Tint { r: 0.14, g: 0.08, b: 0.08 }, 0.0)
 }
 
-priv fn Scene.put_enforce(mut s: Scene, g: pipe.sim.Game, feet: math.Mat4, turn: f32, t: f32, flash: f32, reloaded: f32) {
+/// The boosters burn symbols.
+priv fn Scene.put_boosters(mut s: Scene, g: pipe.sim.Game, feet: math.Mat4) {
     let p = g.player
     let root = feet.mul(math.Mat4.from_rotation_x(-0.2 * p.recoil))
-    s.put(.EnforceBody, root, white(), flash)
-    s.put(.EnforceHead, root.mul(turned(0.0, 2.08 + std.f32.sin(t * 2.0) * 0.025, 0.05, -0.28, 0.0, 0.0)), white(), flash)
-    let loading = if p.charges[1] == 0 { std.f32.sin(reloaded * std.f32.PI) } else { 0.0 }
-    let gun = root
-        .mul(at(0.38, 1.0, 0.52 - 0.3 * p.recoil))
-        .mul(math.Mat4.from_rotation_y(turn - 0.4 * loading))
-        .mul(math.Mat4.from_rotation_x(0.08 - 0.6 * p.recoil + 0.7 * loading))
-    s.put(.EnforceGun, gun, white(), flash)
     if p.act is .Jump && p.t < 0.42 {
-        // The boosters burn symbols.
-        let k = g.close_up()
         let beat = std.f32.floor(p.t * BEATS)
         for jet in 0..2u64 {
             let from = root.mul(at(if jet == 0 { -0.32 } else { 0.32 }, 0.1, -0.72)).w_axis
@@ -455,22 +317,17 @@ priv fn Scene.put_enforce(mut s: Scene, g: pipe.sim.Game, feet: math.Mat4, turn:
                 let q = std.f32.fract(s.noise[n + 1300] + beat * 0.381_966)
                 let y = from.y - q * 1.9
                 let c = if i % 9 < 5 { pipe.fx.Tint.hex(pipe.symbols.ENFORCE, 1.25) } else if i % 9 < 7 { pipe.fx.Tint.hex(0xffc9ae, 1.0) } else { pipe.fx.Tint.hex(0xff1626, 1.4) }
-                if y > 0.1 { s.glyph(turned(from.x + (s.noise[n + 1340] - 0.5) * (0.3 + q * 0.8), y, from.z + 0.2, -0.45, 0.0, 0.0), (0.42 - 0.2 * q) * k, s.junk(g, n + 1380, BEATS), c) }
+                if y > 0.1 { s.glyph(facing(g, from.x + (s.noise[n + 1340] - 0.5) * (0.3 + q * 0.8), y, from.z + 0.2), (0.42 - 0.2 * q), s.junk(g, n + 1380, BEATS), c) }
             }
         }
     }
 }
 
-priv fn Scene.put_looker(mut s: Scene, g: pipe.sim.Game, root: math.Mat4, turn: f32, flash: f32) {
+priv fn Scene.put_looker(mut s: Scene, g: pipe.sim.Game, flash: f32) {
     let p = g.player
-    let t = g.now
-    s.put(.LookerBody, root, white(), flash)
-    s.put(.LookerHead, root.mul(turned(0.0, 1.72, 0.0, -0.3, std.f32.sin(t * 1.1) * 0.12, 0.0)), white(), flash)
     let charge: f32 = if p.act is .Charge { std.f32.min(1.0, p.t / 0.38) } else if p.act is .Beam { 1.0 } else { 0.0 }
-    let staff = root.mul(at(0.64, 0.95, 0.48)).mul(math.Mat4.from_rotation_y(turn)).mul(math.Mat4.from_rotation_x(0.75 * std.f32.min(1.0, charge * 1.4)))
-    s.put(.LookerStaff, staff, white(), flash)
-    let gem = 1.0 + std.f32.sin(t * 3.0) * 0.1 + charge * 1.2
-    let top = staff.mul(turned(0.0, 1.42, 0.0, 0.0, t * 3.0, 0.0))
+    let gem = 1.0 + std.f32.sin(g.now * 3.0) * 0.1 + charge * 1.2
+    let top = s.act_looker(g, flash)
     s.put(.LookerGem, top.mul(scaled(gem, gem, gem)), white(), 0.0)
     if p.act is .Charge { s.put_search(g, math.Vec3.new(top.w_axis.x, top.w_axis.y, top.w_axis.z), charge) }
     if p.act is .Beam { s.put_stream(g) }
@@ -484,25 +341,24 @@ priv const BEATS: f32 = 22.0
 /// Looker charging: the search is typed along the line of fire, and symbols are pulled into the staff.
 priv fn Scene.put_search(mut s: Scene, g: pipe.sim.Game, gem: math.Vec3, charge: f32) {
     let p = g.player
-    let k = g.close_up()
     let (ux, uz) = std.f32.sin_cos(p.aim)
     let pink = pipe.fx.Tint.hex(pipe.symbols.LOOKER, 0.6 + 0.7 * charge)
     let gap = 9.0 / SEARCH.len().to_f32()
     let typed = (charge * 1.25 * SEARCH.len().to_f32()).to_u64()
-    let back = pipe.symbols.reads_back(p.aim)
+    let back = pipe.symbols.reads_back(p.aim - g.fx.turn)
     for i in 0..std.num.min(typed, SEARCH.len()) {
         let d = 2.0 + i.to_f32() * gap
         let code = SEARCH.byte(if back { SEARCH.len() - 1 - i } else { i }).to_u32()
-        s.glyph(turned(p.x + ux * d, 1.95, p.z + uz * d + pipe.symbols.IN_FRONT, -0.45, 0.0, 0.0), 0.5 * k, code, pink)
+        s.glyph(facing_near(g, p.x + ux * d, 1.95, p.z + uz * d), 0.5, code, pink)
     }
     let beat = std.f32.floor(p.t * BEATS) / BEATS
     for i in 0..34u64 {
         let q = std.f32.fract(s.noise[i + 400] + beat * 2.6)
         let (sa, ca) = std.f32.sin_cos(s.noise[i + 440] * std.f32.TAU + q * 1.5)
-        let r = (1.0 - q) * (1.1 + s.noise[i + 480]) * k
+        let r = (1.0 - q) * (1.1 + s.noise[i + 480])
         if q < charge * 1.6 {
             let c = if i % 9 < 5 { pink } else if i % 9 < 7 { pipe.fx.Tint.hex(0xffc9ae, 1.0) } else { pipe.fx.Tint.hex(0xff1626, 1.4) }
-            s.glyph(turned(gem.x + ca * r, gem.y + sa * r, gem.z + 0.2, -0.45, 0.0, 0.0), (0.14 + 0.2 * (1.0 - q)) * k, s.junk(g, i + 900, BEATS), c)
+            s.glyph(facing(g, gem.x + ca * r, gem.y + sa * r, gem.z + 0.2), (0.14 + 0.2 * (1.0 - q)), s.junk(g, i + 900, BEATS), c)
         }
     }
 }
@@ -510,7 +366,6 @@ priv fn Scene.put_search(mut s: Scene, g: pipe.sim.Game, gem: math.Vec3, charge:
 /// Looker's blast: search results streaming out along a thin core, in a sleeve of loose symbols.
 priv fn Scene.put_stream(mut s: Scene, g: pipe.sim.Game) {
     let p = g.player
-    let k = g.close_up()
     let (ux, uz) = std.f32.sin_cos(p.aim)
     let fade = std.f32.clamp((pipe.sim.BEAM_SECONDS - p.t) * 7.0, 0.0, 1.0)
     let reach = pipe.sim.BEAM_REACH - 1.75
@@ -519,14 +374,14 @@ priv fn Scene.put_stream(mut s: Scene, g: pipe.sim.Game) {
     s.put(.Rod, turned(p.x + ux * 1.75, 1.8, p.z + uz * 1.75, 0.0, p.aim, 0.0).mul(scaled(core, core, long)), pipe.fx.Tint.hex(0xff4fc8, 0.7 * fade), 0.0)
     let pink = pipe.fx.Tint.hex(pipe.symbols.LOOKER, 1.25)
     let bone = pipe.fx.Tint.hex(0xffc9ae, 1.15)
-    let back = pipe.symbols.reads_back(p.aim)
+    let back = pipe.symbols.reads_back(p.aim - g.fx.turn)
     let len = RESULTS.len()
     for lane in 0..3u64 {
-        let size = (if lane == 1 { 0.62 } else { 0.42 }) * k
-        let gap = pipe.symbols.spacing(p.aim, size)
+        let size = (if lane == 1 { 0.62 } else { 0.42 })
+        let gap = pipe.symbols.spacing(p.aim - g.fx.turn, size)
         let run = p.t * (if lane == 1 { 15.0 } else { 21.0 }) / gap
         let first = std.f32.floor(run)
-        let y = 2.0 + (lane.to_f32() - 1.0) * 0.56 * k
+        let y = 2.0 + (lane.to_f32() - 1.0) * 0.56
         for c in 0..(reach / gap).to_u64() {
             let d = (c.to_f32() + std.f32.fract(run)) * gap
             if d < long {
@@ -534,7 +389,7 @@ priv fn Scene.put_stream(mut s: Scene, g: pipe.sim.Game) {
                 // It breaks up as it goes out.
                 let lost = fade < 1.0 && s.noise[c * 11 + lane * 5] > fade
                 let code = if lost { s.junk(g, c + lane * 60, BEATS) } else { RESULTS.byte(if back { len - 1 - n } else { n }).to_u32() }
-                s.glyph(turned(p.x + ux * (1.75 + d), y, p.z + uz * (1.75 + d) + pipe.symbols.IN_FRONT, -0.45, 0.0, 0.0), size * (0.4 + 0.6 * fade), code, dimmed(if lane == 1 { bone } else { pink }, 0.3 + 0.7 * fade))
+                s.glyph(facing_near(g, p.x + ux * (1.75 + d), y, p.z + uz * (1.75 + d)), size * (0.4 + 0.6 * fade), code, dimmed(if lane == 1 { bone } else { pink }, 0.3 + 0.7 * fade))
             }
         }
     }
@@ -543,10 +398,10 @@ priv fn Scene.put_stream(mut s: Scene, g: pipe.sim.Game) {
         // Every beat puts them somewhere else.
         let d = std.f32.fract(s.noise[i + 500] + beat * 0.381_966) * reach
         let (sa, ca) = std.f32.sin_cos(s.noise[i + 640] * std.f32.TAU + beat * 1.3)
-        let r = (0.45 + 0.6 * s.noise[i + 780]) * k
+        let r = (0.45 + 0.6 * s.noise[i + 780])
         if d < long && s.noise[i + 930] < fade {
             let c = if i % 9 < 5 { pink } else if i % 9 < 7 { bone } else { pipe.fx.Tint.hex(0xff1626, 1.4) }
-            s.glyph(turned(p.x + ux * (1.75 + d) + uz * ca * r, 1.8 + sa * r, p.z + uz * (1.75 + d) - ux * ca * r, -0.45, 0.0, 0.0), (0.22 + 0.24 * s.noise[i + 1080]) * k, s.junk(g, i + 1230, BEATS), c)
+            s.glyph(facing(g, p.x + ux * (1.75 + d) + uz * ca * r, 1.8 + sa * r, p.z + uz * (1.75 + d) - ux * ca * r), (0.22 + 0.24 * s.noise[i + 1080]), s.junk(g, i + 1230, BEATS), c)
         }
     }
 }
@@ -597,22 +452,14 @@ priv fn Scene.put_symbols(mut s: Scene, g: pipe.sim.Game) {
             if b.code == 0 {
                 // Shown where it was at the last beat, so it stutters.
                 let p = b.pos.add(b.vel.scale(b.life - beat / 22.0))
-                s.glyph(turned(p.x, p.y, p.z, -0.45, 0.0, 0.0), b.size * (0.4 + 0.6 * k), 33 + (n * 93.0).to_u32(), dimmed(b.tint, std.f32.min(1.0, k * 2.5)))
+                s.glyph(facing(g, p.x, p.y, p.z), b.size * (0.4 + 0.6 * k), 33 + (n * 93.0).to_u32(), dimmed(b.tint, std.f32.min(1.0, k * 2.5)))
             } else {
                 // Words hold until they start to go, then lose letters.
                 let code = if k < 0.45 && n > 0.5 { 33 + (n * 93.0).to_u32() } else { b.code }
-                s.glyph(turned(b.pos.x, b.pos.y, b.pos.z, -0.45, 0.0, 0.0), b.size, code, dimmed(b.tint, std.f32.min(1.0, k * 4.0)))
+                s.glyph(facing(g, b.pos.x, b.pos.y, b.pos.z), b.size, code, dimmed(b.tint, std.f32.min(1.0, k * 4.0)))
             }
         }
     }
 }
 
-priv fn dimmed(c: pipe.fx.Tint, k: f32) -> pipe.fx.Tint { pipe.fx.Tint { r: c.r * k, g: c.g * k, b: c.b * k } }
-
-/// Light spilled on the floor. The mirror image itself is drawn by `web/render.js`.
-priv fn Scene.put_reflections(mut s: Scene, g: pipe.sim.Game) {
-    let breach = 0.05 + g.corruption * 0.24
-    s.on_floor(.Pool, pipe.room.BREACH_X, 0.06, -0.9, 4.6, 8.0, pipe.fx.Tint.hex(0xff0f20, breach), 0.0)
-    s.put(.Pool, at(pipe.room.BREACH_X, 1.9, pipe.room.WALL_Z + 0.9).mul(scaled(7.0, 6.0, 1.0)), pipe.fx.Tint.hex(0xff0f20, breach * 0.55), 0.0)
-    if !(g.phase is .Ready) && g.stage.hero { s.on_floor(.Pool, g.player.x, 0.065, g.player.z + 0.5, 3.2, 2.4, pipe.fx.Tint.hex(g.player.hero.color(), 0.22), 0.0) }
-}
+pub fn dimmed(c: pipe.fx.Tint, k: f32) -> pipe.fx.Tint { pipe.fx.Tint { r: c.r * k, g: c.g * k, b: c.b * k } }

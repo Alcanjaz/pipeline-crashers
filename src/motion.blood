@@ -1,0 +1,474 @@
+/// How the toys move. It only reads the game: hits, speeds and timing stay as they are.
+/// Every part of a pose sits on a spring, so moves overshoot, settle and run into each other.
+namespace pipe.motion
+
+priv const TAU: f32 = 6.283_185_5
+priv const HALF: f32 = 3.141_592_7
+
+priv fn at(x: f32, y: f32, z: f32) -> math.Mat4 { pipe.mesh.at(x, y, z) }
+priv fn turned(x: f32, y: f32, z: f32, rx: f32, ry: f32, rz: f32) -> math.Mat4 { pipe.mesh.turned(x, y, z, rx, ry, rz) }
+priv fn wrap(a: f32) -> f32 { a - TAU * std.f32.floor(a / TAU + 0.5) }
+priv fn ease_out(u: f32) -> f32 {
+    let k = 1.0 - std.f32.clamp(u, 0.0, 1.0)
+    1.0 - k * k * k
+}
+
+/// A value that chases its goal. `quick` is how fast, `firm` is 1 for no bounce and less for more.
+@derive(Copy)
+pub struct Spring { x: f32 = 0.0, v: f32 = 0.0 }
+
+priv fn Spring.to(s: Spring, goal: f32, quick: f32, firm: f32, dt: f32) -> Spring {
+    let x = s.x
+    let v = s.v
+    let part = dt / 4.0
+    for _ in 0..4u32 {
+        v += ((goal - x) * quick * quick - 2.0 * firm * quick * v) * part
+        x += v * part
+    }
+    Spring { x, v }
+}
+priv fn still(x: f32) -> Spring { Spring { x, v: 0.0 } }
+
+/// The hero's body, carried from frame to frame.
+@derive(Copy)
+pub struct Actor {
+    now: f32 = 0.0, act: u32 = 0, last_t: f32 = 0.0, hero: u32 = 9, safe: f32 = 0.0, vx: f32 = 0.0, vz: f32 = 0.0
+    yaw: Spring = Spring {}, lean: Spring = Spring {}, tilt: Spring = Spring {}, twist: Spring = Spring {}
+    squash: Spring = Spring {}, sink: Spring = Spring {}, rise: Spring = Spring {}
+    look: Spring = Spring {}, nod: Spring = Spring {}
+    cape: Spring = Spring {}, cape_side: Spring = Spring {}
+    arm_yaw: Spring = Spring {}, arm_pitch: Spring = Spring {}, free: Spring = Spring {}
+    /// How far along the steps are, and how much of a full run this is.
+    stride: f32 = 0.0, pace: f32 = 0.0, heading: f32 = 0.0
+    /// The slash being swung, seconds left to hold its end, and seconds into the spin of the last one.
+    from: f32 = 0.0, upto: f32 = 0.0, lift: f32 = 0.0, hold: f32 = 0.0, whirl: f32 = 9.0
+    long: f32 = 0.0, barrel: f32 = 0.0, barrel_speed: f32 = 0.0, halo: f32 = 2.15, halo_speed: f32 = 0.5
+    feet: math.Mat4 = math.Mat4.IDENTITY, body: math.Mat4 = math.Mat4.IDENTITY
+}
+pub fn Actor.new() -> Actor { Actor {} }
+
+priv fn number(m: pipe.sim.Move) -> u32 {
+    match m { .Run => 0, .Drop => 1, .Cut => 2, .Dash => 3, .Shoot => 4, .Jump => 5, .Charge => 6, .Beam => 7, .Blink => 8 }
+}
+
+priv const SPIN: f32 = 0.3
+
+/// Works out the pose of this frame. `stance` is how far the body opens towards the camera.
+pub fn Actor.follow(a0: Actor, g: pipe.sim.Game, stance: f32, size: f32, wide: f32, tall: f32) -> Actor {
+    let a = a0
+    let p = g.player
+    let dt = std.f32.clamp(g.now - a.now, 0.0, 0.05)
+    a.now = g.now
+    let act = number(p.act)
+    let fresh = act != a.act || p.t < a.last_t - 0.001
+    let was = a.act
+    let crossed = a.last_t < 0.55 && p.t >= 0.55
+    a.act = act
+    a.last_t = p.t
+    let hero: u32 = match p.hero { .Lin => 0, .Enforce => 1, .Looker => 2 }
+    let heavy = hero == 1
+    let floats = hero == 2
+    let want_yaw = p.aim - stance
+    if hero != a.hero {
+        // Someone else drops in: start clean.
+        a = Actor { now: g.now, act, last_t: p.t, hero, safe: p.safe, vx: p.vx, vz: p.vz, yaw: still(want_yaw), arm_yaw: still(stance), halo: a.halo }
+        was = 99
+    }
+    let over = g.phase is .TimedOut
+    let won = g.phase is .Cleared
+    let worn: f32 = if g.phase is .Playing && g.clock < 15.0 { 1.0 } else { 0.0 }
+
+    // Turning. The body swings round quickly, and banks into it.
+    let gap = wrap(want_yaw - a.yaw.x)
+    a.yaw = a.yaw.to(a.yaw.x + gap, if heavy { 17.0 } else if floats { 14.0 } else { 26.0 }, 0.85, dt)
+
+    // Speeding up, stopping and being thrown all push the body.
+    let (sy, cy) = std.f32.sin_cos(a.yaw.x)
+    let dvx = p.vx - a.vx
+    let dvz = p.vz - a.vz
+    a.vx = p.vx
+    a.vz = p.vz
+    let push = dvx * sy + dvz * cy
+    let shove = dvx * cy - dvz * sy
+    let give: f32 = if heavy { 0.32 } else if floats { 0.42 } else { 0.5 }
+    a.lean.v += push * give
+    a.tilt.v -= shove * give
+    a.nod.v -= push * 0.5
+    a.cape.v += push * 0.9
+    a.cape_side.v += shove * 0.5
+
+    let speed = std.f32.hypot(p.vx, p.vz)
+    let walking = p.act is .Run | .Cut | .Charge && g.phase is .Playing
+    let goal_pace = if walking { std.f32.min(1.0, speed / p.hero.speed()) } else { 0.0 }
+    a.pace += (goal_pace - a.pace) * std.f32.min(1.0, dt * 14.0)
+    a.stride += speed * dt * (if heavy { 1.9 } else { 2.15 }) * (if walking { 1.0 } else { 0.0 })
+    if speed > 0.4 { a.heading = wrap(std.f32.atan2(p.vx, p.vz) - a.yaw.x) }
+    let (ss, sc) = std.f32.sin_cos(a.stride)
+    let go = a.pace
+
+    // What happens at the start of each move. Hits land at once, so the pose does too.
+    if fresh {
+        if p.act is .Drop { a.squash = still(0.42) }
+        else if was == 1 {
+            a.squash = Spring { x: if heavy { -0.42 } else { -0.34 }, v: 0.0 }
+            a.sink = Spring { x: if heavy { 0.24 } else { 0.16 }, v: 0.0 }
+            a.cape.v -= 9.0
+        } else if p.act is .Jump {
+            a.squash = Spring { x: -0.25, v: 9.0 }
+            a.lean.v += 2.5
+        } else if p.act is .Shoot {
+            a.squash = Spring { x: -0.16, v: 0.0 }
+            a.lean.v -= 2.6
+            a.nod.v -= 4.0
+            a.twist.v += 5.0
+            a.barrel_speed = 46.0
+        } else if p.act is .Beam {
+            a.squash = Spring { x: 0.2, v: -2.0 }
+            a.lean.v -= 2.0
+            a.halo_speed = 24.0
+        } else if p.act is .Dash {
+            a.squash = still(-0.2)
+            a.long = 1.0
+            a.cape.v += 14.0
+        } else if was == 3 {
+            // The skid after a dash.
+            a.lean = Spring { x: -0.2, v: -3.0 }
+            a.squash = Spring { x: 0.1, v: 2.0 }
+            a.cape.v -= 12.0
+            a.hold = 0.12
+        } else if p.act is .Cut {
+            let before = p.charges[0] + (if p.beat == 0 { 0 } else { 1 })
+            let last = before <= 1
+            let side: f32 = if before % 2 == 0 { -1.0 } else { 1.0 }
+            a.from = -1.55 * side
+            a.upto = if last { 0.7 } else { 1.45 * side }
+            a.lift = if last { 0.0 } else { match before % 4 { 0 => -0.75, 3 => 0.5, 2 => -0.45, _ => 0.3 } }
+            a.hold = if last { 0.34 } else { 0.2 }
+            a.whirl = if last { 0.0 } else { 9.0 }
+            a.lean.v += if last { 1.0 } else { 3.4 }
+            a.squash = Spring { x: if last { 0.14 } else { -0.1 }, v: 0.0 }
+            a.cape_side.v -= side * 9.0
+        }
+    }
+    if p.act is .Jump && crossed {
+        a.squash = still(-0.34)
+        a.sink = still(0.3)
+        a.nod.v += 7.0
+    }
+    if p.act is .Blink && p.beat == 1 && p.t < 0.13 { a.squash = Spring { x: 0.3, v: -3.0 } }
+    if p.safe > a.safe + 0.5 {
+        // Hurt.
+        a.squash = still(-0.3)
+        a.nod.v -= 9.0
+        a.cape.v += 6.0
+        a.free.v -= 12.0
+    }
+    a.safe = p.safe
+
+    let breath = std.f32.sin(g.now * (if worn > 0.0 { 5.2 } else { 2.1 }))
+    let bounce = if floats { 0.0 } else { (1.0 - std.f32.abs(ss)) * go }
+    let in_air = p.y > 0.12
+    // Lean: into a run, over a tired belly, and down when it is lost.
+    let lean: f32 = (if heavy { 0.13 } else if floats { 0.24 } else { 0.27 }) * go * std.f32.cos(a.heading) + 0.07 * worn
+    let side_lean = -0.16 * go * std.f32.sin(a.heading)
+    if p.act is .Dash { lean = 0.62 }
+    if p.act is .Jump { lean = if p.t < 0.3 { 0.2 } else if p.t < 0.55 { 0.42 } else { 0.3 } }
+    if p.act is .Charge { lean = -0.16 }
+    if p.act is .Beam { lean = -0.1 + 0.03 * std.f32.sin(g.now * 70.0) }
+    if over { lean = if floats { 0.5 } else { 0.62 } }
+    if won { lean = -0.12 }
+    let roll = (if heavy { 0.1 } else if floats { 0.0 } else { 0.05 }) * ss * go + (if floats { 0.05 * std.f32.sin(g.now * 1.3) } else { 0.0 })
+    a.lean = a.lean.to(lean, if floats { 7.5 } else if heavy { 13.0 } else { 17.0 }, if floats { 0.42 } else { 0.5 }, dt)
+    a.tilt = a.tilt.to(side_lean + roll - std.f32.clamp(a.yaw.v * 0.02, -0.25, 0.25), if floats { 7.0 } else { 16.0 }, 0.5, dt)
+    a.squash = a.squash.to(0.02 * breath * (1.0 + worn) + 0.05 * (0.5 - bounce) * go, if heavy { 21.0 } else if floats { 15.0 } else { 25.0 }, if heavy { 0.38 } else { 0.32 }, dt)
+    let sink: f32 = if over { 0.3 } else if p.act is .Dash { 0.14 } else if p.act is .Cut { 0.1 } else if p.act is .Jump && p.t > 0.55 { 0.22 } else { 0.03 * worn + bounce * 0.04 }
+    a.sink = a.sink.to(sink, 20.0, 0.7, dt)
+    let rise: f32 = if floats { if over { 0.0 } else { 0.09 + 0.05 * std.f32.sin(g.now * 2.0) + (if p.act is .Charge { 0.26 } else if p.act is .Beam { 0.2 } else if won { 0.34 } else { 0.0 }) } } else { 0.0 }
+    a.rise = a.rise.to(rise, 11.0, 0.55, dt)
+    a.long += ((if p.act is .Dash { 1.0 } else { 0.0 }) - a.long) * std.f32.min(1.0, dt * 16.0)
+
+    // The blade, or whatever points forward. `ahead` is the aim seen from the body.
+    let ahead = wrap(p.aim - a.yaw.x)
+    a.whirl += dt
+    a.hold -= dt
+    let spinning = a.whirl < SPIN
+    if hero == 0 {
+        if p.act is .Cut {
+            let q = ease_out(p.t / 0.1)
+            let now_at = ahead + a.from + (a.upto - a.from) * q
+            a.arm_yaw = Spring { x: now_at, v: 0.0 }
+            a.arm_pitch = Spring { x: a.lift * (1.0 - 1.7 * q), v: 0.0 }
+            a.twist = a.twist.to((now_at - ahead) * 0.36, 60.0, 0.8, dt)
+        } else {
+            let rest_yaw = ahead
+            let rest_pitch = -0.32 + 0.05 * breath
+            let quick: f32 = 11.0
+            if p.act is .Dash {
+                rest_pitch = -0.2
+                quick = 60.0
+            } else if a.hold > 0.0 {
+                rest_yaw = ahead + (if spinning || a.upto < 1.0 && a.upto > 0.0 { 0.7 } else { a.upto * 1.06 })
+                rest_pitch = a.lift * -0.7
+            } else if won {
+                rest_pitch = -1.35
+                rest_yaw = ahead * 0.4
+            } else if over {
+                rest_pitch = 0.42
+            } else if go > 0.35 {
+                // Running, the blade trails low behind.
+                rest_yaw = ahead + 2.45 + 0.1 * ss
+                rest_pitch = 0.16 + 0.05 * sc
+            }
+            a.arm_yaw = a.arm_yaw.to(rest_yaw, quick, 0.72, dt)
+            a.arm_pitch = a.arm_pitch.to(rest_pitch, quick, 0.66, dt)
+            a.twist = a.twist.to((if a.hold > 0.0 { a.upto * 0.3 } else { 0.0 }) + 0.24 * ss * go, 15.0, 0.6, dt)
+        }
+        let swing = if p.act is .Cut || a.hold > 0.0 { 0.9 } else if p.act is .Dash { 1.3 } else if won { -2.3 } else if in_air { -1.5 } else { 0.95 * ss * go + 0.05 * breath }
+        a.free = a.free.to(swing, 17.0, 0.5, dt)
+    } else if heavy {
+        a.arm_yaw = still(ahead)
+        let loading = if p.charges[1] == 0 { std.f32.sin(g.reload_progress(.Enforce) * HALF) } else { 0.0 }
+        let pitch: f32 = 0.08 + 0.7 * loading + 0.07 * std.f32.abs(ss) * go + 0.02 * breath
+        if p.act is .Shoot { pitch = 0.0 }
+        if in_air { pitch = 0.45 }
+        if won { pitch = -1.0 }
+        if over { pitch = 0.85 }
+        if fresh && p.act is .Shoot { a.arm_pitch.v -= 13.0 }
+        a.arm_pitch = a.arm_pitch.to(pitch, 17.0, 0.48, dt)
+        a.twist = a.twist.to(0.16 * ss * go - 0.25 * loading, 13.0, 0.5, dt)
+        a.barrel += a.barrel_speed * dt
+        a.barrel_speed *= std.f32.exp(dt * -3.2)
+    } else {
+        a.arm_yaw = a.arm_yaw.to(ahead, 20.0, 0.7, dt)
+        // Draw the staff back while it charges, then drive it forward.
+        let pitch: f32 = 0.05 * std.f32.sin(g.now * 1.7) + 0.2 * go
+        let quick: f32 = 11.0
+        if p.act is .Charge { pitch = -0.5 }
+        if p.act is .Beam {
+            pitch = 0.85
+            quick = 34.0
+        }
+        if won { pitch = -0.35 }
+        if over { pitch = 0.5 }
+        a.arm_pitch = a.arm_pitch.to(pitch, quick, 0.5, dt)
+        a.twist = a.twist.to(if p.act is .Charge { 0.3 } else if p.act is .Beam { -0.15 } else { 0.0 }, 12.0, 0.5, dt)
+        let cruise: f32 = if p.act is .Charge { 20.0 } else if over { 0.0 } else { 0.5 + 1.6 * go }
+        a.halo_speed += (cruise - a.halo_speed) * std.f32.min(1.0, dt * 4.5)
+        a.halo += a.halo_speed * dt
+    }
+
+    // Eyes on the nearest error.
+    let near: f32 = 7.0
+    let look = 0.22 * std.f32.sin(g.now * 0.7) * std.f32.sin(g.now * 0.31) * (1.0 - go)
+    for f in g.foes {
+        let d = std.f32.hypot(f.x - p.x, f.z - p.z)
+        if d < near {
+            near = d
+            look = std.f32.clamp(wrap(std.f32.atan2(f.x - p.x, f.z - p.z) - a.yaw.x), -0.75, 0.75)
+        }
+    }
+    if over { look = 0.0 }
+    a.look = a.look.to(look - a.twist.x * 0.6, 13.0, 0.7, dt)
+    // The head stays level while the body leans, and nods a moment late.
+    a.nod = a.nod.to(a.lean.x * -0.6 + (if over { 0.95 } else if won { -0.2 } else { 0.04 * breath * worn }), 19.0, 0.42, dt)
+
+    // Cloth drags behind and keeps swinging.
+    let gust = 0.07 * std.f32.sin(g.now * 3.1) + 0.05 * std.f32.sin(g.now * 7.7 + 1.0)
+    let cape: f32 = 0.16 + gust + 0.95 * go + 0.1 * sc * go + (if p.act is .Dash { 0.95 } else if spinning { 1.1 } else if p.act is .Drop { 2.0 } else { 0.0 })
+    a.cape = a.cape.to(cape - a.lean.x * 0.4, 9.5, 0.34, dt)
+    a.cape.x = std.f32.clamp(a.cape.x, -0.05, if p.act is .Drop { 2.3 } else { 1.65 - std.f32.max(0.0, a.lean.x) * 0.8 })
+    a.cape_side = a.cape_side.to(gust * 0.8 - std.f32.clamp(a.yaw.v * 0.05, -0.6, 0.6), 9.0, 0.36, dt)
+
+    // Put it together. Squash keeps the volume: shorter is wider.
+    let turn = if spinning { -TAU * (1.0 - ease_out(a.whirl / SPIN)) } else { 0.0 }
+    let hip: f32 = if floats { 0.3 } else { 0.6 }
+    let flat = std.f32.clamp(a.squash.x, -0.55, 0.6)
+    let high = tall / size * (1.0 + flat)
+    let broad = 1.0 - flat * 0.5
+    let hop = if floats { a.rise.x } else { std.f32.abs(ss) * (if heavy { 0.07 } else { 0.11 }) * go }
+    a.feet = turned(p.x, p.y + hop, p.z, 0.0, a.yaw.x + turn, 0.0).mul(pipe.scene.scaled(size, size, size))
+    a.body = a.feet
+        .mul(at(0.0, hip - a.sink.x, 0.0))
+        .mul(math.Mat4.from_rotation_z(a.tilt.x))
+        .mul(math.Mat4.from_rotation_x(a.lean.x))
+        .mul(math.Mat4.from_rotation_y(a.twist.x))
+        .mul(pipe.scene.scaled(wide / size * broad * (1.0 - 0.12 * a.long), high * (1.0 - 0.1 * a.long), broad * (1.0 + 0.4 * a.long)))
+        .mul(at(0.0, -hip, 0.0))
+    a
+}
+
+/// Two legs under the body. A lifted foot folds its leg; in the air both trail.
+priv fn pipe.scene.Scene.put_steps(mut s: pipe.scene.Scene, g: pipe.sim.Game, model: pipe.models.Model, apart: f32, hip: f32, reach: f32, flash: f32) {
+    let a = s.actor
+    let p = g.player
+    // Feet follow the way the hero moves, backwards if that is nearer.
+    let way = a.heading
+    let back: f32 = 1.0
+    if std.f32.abs(way) > 1.75 {
+        way = wrap(way + HALF)
+        back = -1.0
+    }
+    way *= std.f32.min(1.0, a.pace * 1.6)
+    let in_air = p.y > 0.12
+    for side in 0..2u32 {
+        let k = if side == 0 { -1.0 } else { 1.0 }
+        let (ss, sc) = std.f32.sin_cos(a.stride + (if side == 0 { HALF } else { 0.0 }))
+        let swing = ss * reach * a.pace * back * -1.0
+        let fold = std.f32.max(0.0, -sc * back) * 0.3 * a.pace
+        let brace = (1.0 - a.pace) * 0.12 * k
+        let out = 0.1 * k * (1.0 - a.pace) + k * std.f32.max(0.0, -a.squash.x) * 0.7
+        if p.act is .Dash {
+            swing = if side == 0 { -0.95 } else { 1.15 }
+            fold = 0.0
+            brace = 0.0
+        } else if p.act is .Cut || a.hold > 0.0 {
+            // A lunge: one foot forward, one dug in.
+            swing = if side == 0 { -0.46 } else { 0.4 }
+            brace = 0.0
+        } else if p.act is .Jump && p.t < 0.55 {
+            swing = if p.t < 0.3 { 0.5 + 0.25 * k } else { -0.75 - 0.2 * k }
+            fold = if p.t < 0.3 { 0.1 } else { 0.28 }
+        } else if in_air { swing = 0.45 * k }
+        let long = std.f32.max(0.45, (hip - a.sink.x) / hip - fold)
+        s.put(model, a.feet.mul(turned(k * apart, hip - a.sink.x, 0.0, 0.0, way, 0.0)).mul(math.Mat4.from_rotation_z(out)).mul(math.Mat4.from_rotation_x(swing + brace)).mul(pipe.scene.scaled(1.0, long, 1.0)), pipe.scene.white(), flash)
+    }
+}
+
+pub fn pipe.scene.Scene.act_lin(mut s: pipe.scene.Scene, g: pipe.sim.Game, flash: f32) {
+    let a = s.actor
+    let w = pipe.scene.white()
+    s.put_steps(g, .LinLeg, 0.17, 0.6, 0.85, flash)
+    s.put(.LinBody, a.body, w, flash)
+    s.put(.LinHead, a.body.mul(turned(0.0, 1.76, 0.0, -0.1 + a.nod.x, a.look.x, a.tilt.x * -0.7)), w, flash)
+    s.put(.LinCape, a.body.mul(turned(0.0, 1.18, -0.24, a.cape.x, 0.0, a.cape_side.x)), w, flash)
+    s.put(.LinFree, a.body.mul(turned(-0.47, 1.06, 0.02, a.free.x, 0.0, -0.12 - 0.35 * std.f32.max(0.0, -a.squash.x))), w, flash)
+    let thrust = if g.player.act is .Cut { 0.25 * std.f32.sin(std.f32.min(1.0, g.player.t / 0.125) * HALF) } else if g.player.act is .Dash { 0.3 } else { 0.0 }
+    s.put(.LinArm, a.body.mul(at(0.36, 1.0, 0.12)).mul(math.Mat4.from_rotation_y(a.arm_yaw.x - a.twist.x)).mul(turned(0.0, 0.0, thrust, a.arm_pitch.x - a.lean.x * (if std.f32.abs(a.arm_yaw.x) < 1.6 { 0.95 } else { -0.8 }), 0.0, 0.0)), w, flash)
+}
+
+pub fn pipe.scene.Scene.act_enforce(mut s: pipe.scene.Scene, g: pipe.sim.Game, flash: f32) {
+    let a = s.actor
+    let p = g.player
+    let w = pipe.scene.white()
+    s.put_steps(g, .EnforceLeg, 0.34, 0.625, 0.44, flash)
+    s.put(.EnforceBody, a.body, w, flash)
+    s.put(.EnforceHead, a.body.mul(turned(0.0, 2.08, 0.05, -0.22 + a.nod.x, a.look.x, a.tilt.x * -0.6)), w, flash)
+    let gun = a.body
+        .mul(at(0.38, 1.0, 0.52 - 0.36 * p.recoil))
+        .mul(math.Mat4.from_rotation_y(a.arm_yaw.x - a.twist.x))
+        .mul(math.Mat4.from_rotation_x(a.arm_pitch.x - a.lean.x * 0.7))
+    s.put(.EnforceGun, gun, w, flash)
+    s.put(.Barrel, gun.mul(turned(0.0, 0.05, 0.0, 0.0, 0.0, a.barrel)), w, flash)
+}
+
+/// Returns where the gem goes.
+pub fn pipe.scene.Scene.act_looker(mut s: pipe.scene.Scene, g: pipe.sim.Game, flash: f32) -> math.Mat4 {
+    let a = s.actor
+    let w = pipe.scene.white()
+    s.put(.LookerBody, a.body, w, flash)
+    let head = a.body.mul(turned(0.0, 1.72, 0.0, -0.24 + a.nod.x, a.look.x, a.tilt.x * -0.5))
+    s.put(.LookerHead, head, w, flash)
+    let flare = 1.0 + std.f32.min(0.16, a.halo_speed * 0.008)
+    s.put(.Halo, head.mul(turned(0.0, 0.2, -0.42, -0.08, a.look.x * -0.5, 0.0)).mul(math.Mat4.from_rotation_z(a.halo)).mul(pipe.scene.scaled(flare, flare, flare)), w, flash)
+    let staff = a.body.mul(at(0.64, 0.95, 0.48)).mul(math.Mat4.from_rotation_y(a.arm_yaw.x - a.twist.x)).mul(math.Mat4.from_rotation_x(a.arm_pitch.x - a.lean.x * 0.6))
+    s.put(.LookerStaff, staff, w, flash)
+    staff.mul(turned(0.0, 1.42, 0.0, 0.0, g.now * 3.0 + a.halo * 0.5, 0.0))
+}
+
+/// What one error remembers.
+@derive(Copy)
+pub struct Critter {
+    id: u32, here: bool = true, stride: f32 = 0.0, flash: f32 = 0.0, wind: f32 = 0.0, blocked: f32 = 0.0, vx: f32 = 0.0, vz: f32 = 0.0
+    squash: Spring = Spring { x: -0.6, v: 0.0 }, pitch: Spring = Spring {}, roll: Spring = Spring {}, arm: Spring = Spring {}
+}
+
+/// Forgets the errors that are gone. Call once after all were drawn.
+pub fn pipe.scene.Scene.forget_critters(mut s: pipe.scene.Scene) {
+    s.critters.retain { c => c.here }
+    for i in 0..s.critters.len() { s.critters[i].here = false }
+}
+
+/// Draws one error. `flash` is its white or amber tint.
+pub fn pipe.scene.Scene.act_foe(mut s: pipe.scene.Scene, g: pipe.sim.Game, f: pipe.sim.Foe, dt: f32, flash: f32) {
+    let spot = s.critters.len()
+    for i in 0..s.critters.len() { if s.critters[i].id == f.id { spot = i } }
+    if spot == s.critters.len() { s.critters.push(Critter { id: f.id, stride: f.id.to_f32() * 1.7 }) }
+    let c: Critter = s.critters[spot]
+    c.here = true
+    let wind = std.f32.clamp(f.windup / pipe.sim.WINDUP, 0.0, 1.0)
+    let (sy, cy) = std.f32.sin_cos(f.yaw)
+    let push = (f.vx - c.vx) * sy + (f.vz - c.vz) * cy
+    let shove = (f.vx - c.vx) * cy - (f.vz - c.vz) * sy
+    c.vx = f.vx
+    c.vz = f.vz
+    let block = f.kind is .Block
+    let gas = f.kind is .Smell
+    let give: f32 = if block { 0.35 } else { 0.7 }
+    c.pitch.v += std.f32.clamp(push * give, -9.0, 9.0)
+    c.roll.v -= std.f32.clamp(shove * give, -9.0, 9.0)
+    if f.flash > c.flash + 0.01 {
+        c.squash = Spring { x: (if block { -0.2 } else { -0.38 }) * (0.35 + 0.65 * f.flash_power), v: 0.0 }
+        c.roll.v += if f.id % 2 == 0 { 4.0 } else { -4.0 }
+        c.arm.v += 9.0
+    } else if c.wind > 0.6 && wind == 0.0 {
+        // The strike: everything that was raised comes down.
+        c.pitch = Spring { x: 0.1, v: 9.0 }
+        c.arm.v = if block { -42.0 } else { -26.0 }
+        c.squash = Spring { x: if gas { -0.45 } else { -0.24 }, v: 0.0 }
+    }
+    if f.blocked > c.blocked + 0.05 { c.roll.v += 8.0 }
+    c.flash = f.flash
+    c.wind = wind
+    c.blocked = f.blocked
+    let size = f.kind.size()
+    let speed = std.f32.hypot(f.vx, f.vz)
+    let pace = std.f32.min(1.0, speed / 1.6) * (if f.y > 0.05 { 0.3 } else { 1.0 })
+    c.stride += std.f32.min(speed, 5.0) * dt * (if block { 3.2 } else { 5.2 / size })
+    let (ss, sc) = std.f32.sin_cos(c.stride)
+    // It rears up, and shakes harder the closer the strike is.
+    let rear = ease_out(wind * 1.5)
+    let shake = std.f32.sin(g.now * 75.0) * 0.05 * wind * wind
+    c.pitch = c.pitch.to((if gas { -0.15 } else if block { -0.24 } else { -0.55 }) * rear + 0.08 * pace, 15.0, 0.42, dt)
+    c.roll = c.roll.to((if block { 0.13 } else if gas { 0.07 } else { 0.05 }) * ss * pace, 15.0, 0.38, dt)
+    c.squash = c.squash.to((if gas { 0.07 * std.f32.sin(g.now * 4.6 + c.stride) } else { 0.05 * std.f32.abs(sc) * pace }) + 0.1 * rear, 22.0, 0.27, dt)
+    c.arm = c.arm.to(rear, if block { 17.0 } else { 20.0 }, 0.45, dt)
+    s.critters[spot] = c
+
+    let grow = std.f32.min(1.0, f.age / 0.25) * (1.0 + (if gas { 0.26 } else { 0.06 }) * rear)
+    let flat = std.f32.clamp(c.squash.x, -0.55, 0.5)
+    let wide = size * grow * (1.0 - flat * 0.55)
+    let tall = size * grow * (1.0 + flat)
+    let hop = if gas { 0.2 + 0.09 * std.f32.sin(g.now * 2.6 + f.id.to_f32()) } else { std.f32.abs(ss) * pace * (if block { 0.1 } else { 0.05 }) }
+    let place = turned(f.x, f.y + hop * size, f.z, 0.0, f.yaw, 0.0)
+        .mul(math.Mat4.from_rotation_x(f.y * 0.8 + c.pitch.x))
+        .mul(math.Mat4.from_rotation_z(c.roll.x + shake + f.y * 0.5))
+        .mul(pipe.scene.scaled(wide, tall, wide))
+    let w = pipe.scene.white()
+    if gas {
+        s.put(.Smell, place, w, flash)
+        return
+    }
+    if block {
+        s.put(.Block, place, w, flash)
+        for side in 0..2u32 {
+            let k = if side == 0 { -1.0 } else { 1.0 }
+            s.put(.Fist, place.mul(turned(k * 0.84, 1.18, 0.02, 0.5 * ss * k * pace - 2.5 * c.arm.x, 0.0, k * (0.1 - 0.3 * c.arm.x))), w, flash)
+        }
+        return
+    }
+    s.put(.Mite, place, w, flash)
+    for side in 0..2u32 {
+        let k = if side == 0 { -1.0 } else { 1.0 }
+        let sway = 0.16 * std.f32.sin(c.stride * 0.5 + k) + 0.06 * std.f32.sin(g.now * 3.0 + k + f.id.to_f32())
+        s.put(.Claw, place.mul(turned(k * 0.33, 0.56, 0.34, sway - 1.3 * c.arm.x, k * (0.3 + 0.25 * c.arm.x), k * -0.12)), w, flash)
+        for leg in 0..3u32 {
+            // Three feet down, three in the air.
+            let (ls, lc) = std.f32.sin_cos(c.stride + (if (leg + side) % 2 == 0 { 0.0 } else { HALF }))
+            let fan = (leg.to_f32() - 1.0) * -0.35 + 0.42 * ls * pace
+            let dangling = if f.y > 0.1 { 0.5 * std.f32.sin(g.now * 26.0 + leg.to_f32() * 2.0) } else { 0.0 }
+            let lift = 0.42 * std.f32.max(0.0, lc) * pace + dangling - 0.18 * rear
+            let hip = place.mul(turned(k * 0.34, 0.44, leg.to_f32() * 0.36 - 0.5, 0.0, if side == 0 { HALF - fan } else { fan }, 0.0))
+            s.put(.BugLeg, hip.mul(math.Mat4.from_rotation_z(lift)), w, flash)
+        }
+    }
+}

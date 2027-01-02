@@ -1,4 +1,4 @@
-/// Everything that makes a hit feel heavy: chunks, sparks, flashes, floor ripples, camera
+/// Everything that makes a hit feel heavy: chunks, sparks, flashes, camera
 /// shake and the short freeze on impact. Nothing here changes the rules.
 namespace pipe.fx
 
@@ -8,7 +8,6 @@ priv const MAX_FLASHES: u64 = 40
 priv const MAX_SCORCHES: u64 = 4
 priv const MAX_SYMBOLS: u64 = 420
 priv const MAX_STAINS: u64 = 14
-priv const MAX_RIPPLES: u64 = 5
 
 /// Every hit in the combo adds this much camera shake, up to the cap.
 priv const SHAKE_PER_HIT: f32 = 0.02
@@ -59,16 +58,20 @@ pub struct Symbol {
     wait: f32 = 0.0
 }
 
-/// A wave through the floor blocks.
+/// How far the roof runs.
 @derive(Copy)
-pub struct Ripple { x: f32, z: f32, age: f32, force: f32 }
+pub struct Roof { min_x: f32 = -1000.0, min_z: f32 = -1000.0, max_x: f32 = 1000.0, max_z: f32 = 1000.0 }
 
 pub struct Fx {
     rng: pipe.rng.Rng
-    chunks: Vec<Chunk>, sparks: Vec<Spark>, flashes: Vec<Flash>, stains: Vec<Stain>, ripples: Vec<Ripple>
+    chunks: Vec<Chunk>, sparks: Vec<Spark>, flashes: Vec<Flash>, stains: Vec<Stain>
     symbols: Vec<Symbol>, next_symbol: u64 = 0, scorches: Vec<Scorch>
     /// How far the camera is thrown by a shot.
     kick: math.Vec2
+    /// Which way the camera is turned, so symbols and words face it.
+    turn: f32 = 0.0
+    /// The roof's edges. Chunks bounce off the low wall there, or fly over it and down to the street.
+    roof: Roof = Roof {}
     next_chunk: u64 = 0, next_spark: u64 = 0
     /// 0 to 1. The camera moves with its square, so small hits stay small.
     shake: f32 = 0.0
@@ -80,10 +83,16 @@ pub struct Fx {
 pub fn Fx.new(seed: u32) -> Fx {
     Fx {
         rng: pipe.rng.Rng.new(seed)
-        chunks: [], sparks: [], flashes: [], stains: [], ripples: []
+        chunks: [], sparks: [], flashes: [], stains: []
         symbols: [], scorches: [], kick: math.Vec2.new(0.0, 0.0)
         blast: math.Vec3.ZERO, blast_tint: Tint { r: 1.0, g: 1.0, b: 1.0 }
     }
+}
+
+/// Moves a point `right` and `near` as the camera sees it.
+pub fn Fx.beside(fx: Fx, p: math.Vec3, right: f32, near: f32) -> math.Vec3 {
+    let (s, c) = std.f32.sin_cos(fx.turn)
+    math.Vec3.new(p.x + right * c + near * s, p.y, p.z + near * c - right * s)
 }
 
 pub fn Fx.clear(mut fx: Fx) {
@@ -91,7 +100,6 @@ pub fn Fx.clear(mut fx: Fx) {
     fx.sparks.clear()
     fx.flashes.clear()
     fx.stains.clear()
-    fx.ripples.clear()
     fx.symbols.clear()
     fx.next_symbol = 0
     fx.scorches.clear()
@@ -149,19 +157,13 @@ pub fn Fx.shockwave(mut fx: Fx, x: f32, z: f32, size: f32, tint: Tint) {
     })
 }
 
-/// Shake, freeze, light and a floor ripple for a hit of the given force (1 is one big smash).
+/// Shake, freeze, and light for a hit of the given force (1 is one big smash).
 pub fn Fx.impact(mut fx: Fx, at: math.Vec3, force: f32, tint: Tint) {
     fx.shake = std.f32.min(1.0, fx.shake + 0.42 * force)
     fx.freeze = std.f32.max(fx.freeze, 0.075 * std.f32.min(1.3, force))
     fx.blast = math.Vec3.new(at.x, std.f32.max(0.7, at.y), at.z + 0.3)
     fx.blast_light = std.f32.max(fx.blast_light, 8.0 * force)
     fx.blast_tint = tint
-    let ripple = Ripple { x: at.x, z: at.z, age: 0.0, force }
-    if fx.ripples.len() < MAX_RIPPLES { fx.ripples.push(ripple) } else {
-        let oldest: u64 = 0
-        for i in 1..fx.ripples.len() { if fx.ripples[i].age > fx.ripples[oldest].age { oldest = i } }
-        fx.ripples[oldest] = ripple
-    }
 }
 
 /// Breaks an enemy into chunks thrown along the blow. `scale` is 1 for a full-size enemy.
@@ -227,7 +229,7 @@ pub fn Fx.step(mut fx: Fx, dt: f32) {
     while i < fx.chunks.len() {
         let c: Chunk = fx.chunks[i]
         c.life -= dt
-        if c.life > 0.0 { fx.chunks[i] = c.moved(dt) }
+        if c.life > 0.0 { fx.chunks[i] = c.moved(dt, fx.roof) }
         else { fx.chunks[i] = Chunk { life: 0.0, ..c } }
         i += 1
     }
@@ -261,18 +263,17 @@ pub fn Fx.step(mut fx: Fx, dt: f32) {
     }
     for s in mut fx.scorches { s.life -= dt / 5.0 }
     fx.scorches.retain { s => s.life > 0.0 }
-    for r in mut fx.ripples { r.age += dt }
-    fx.ripples.retain { r => r.age < 0.6 }
 }
 
-priv fn Chunk.moved(start: Chunk, dt: f32) -> Chunk {
+priv fn Chunk.moved(start: Chunk, dt: f32, roof: Roof) -> Chunk {
     let c = start
     c.vel.y -= 17.0 * dt
     c.pos = c.pos.add(c.vel.scale(dt))
     c.turn_x += c.spin_x * dt
     c.turn_y += c.spin_y * dt
     let rest = c.size.y * 0.5
-    if c.pos.y < rest {
+    let over = c.pos.x < roof.min_x - 1.0 || c.pos.x > roof.max_x + 1.0 || c.pos.z < roof.min_z - 1.0 || c.pos.z > roof.max_z + 1.0
+    if c.pos.y < rest && !over {
         c.pos.y = rest
         if c.vel.y < -1.5 {
             c.vel.y *= -0.42
@@ -286,7 +287,10 @@ priv fn Chunk.moved(start: Chunk, dt: f32) -> Chunk {
         c.vel.x *= 0.62
         c.vel.z *= 0.62
     }
-    if c.pos.z < -3.7 && c.vel.z < 0.0 { c.vel.z *= -0.4 }
+    if c.pos.y < 0.9 && !over {
+        if c.pos.x < roof.min_x && c.vel.x < 0.0 || c.pos.x > roof.max_x && c.vel.x > 0.0 { c.vel.x *= -0.4 }
+        if c.pos.z < roof.min_z && c.vel.z < 0.0 || c.pos.z > roof.max_z && c.vel.z > 0.0 { c.vel.z *= -0.4 }
+    }
     c
 }
 

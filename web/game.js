@@ -4,12 +4,12 @@ import { createInput, onTap, stopTapZoom } from './input.js';
 import { createAudio } from './audio.js';
 import { createBars } from './bars.js';
 import { createGeneral, clearedLine, LOST_LINE } from './general.js';
-import { createIntro } from './intro.js';
+import { createEdges } from './edges.js';
 
 const MAX_INSTANCES = 5000;
 const INSTANCE_FLOATS = 16;
-const MODELS = 25;
-const CAMERA_FLOATS = 36;
+const MODELS = 41;
+const CAMERA_FLOATS = 40;
 const BAR_FLOATS = 1 + 24 * 6;
 // The order of the numbers from `pc_status` in src/browser.blood.
 const HUD = ['phase', 'clock', 'errors', 'streak', 'bestStreak', 'hero', 'charges', 'maxCharges', 'reload', 'rapid', 'hits', 'events', 'particles', 'wave', 'meter', 'owed', 'cooldown', 'damage', 'moreHits', 'smashed',
@@ -49,18 +49,21 @@ async function loadGame() {
   const floats = (at, count) => new Float32Array(wasm.memory.buffer, at, count);
   const ints = (at, count) => new Uint32Array(wasm.memory.buffer, at, count);
 
+  const shelf = wasm.pc_models_open();
   const sizeCount = 3 + MODELS * 2;
   const sizeAt = alloc(sizeCount);
-  if (wasm.pc_model_sizes(sizeAt, sizeCount) !== sizeCount) throw new Error('The model list does not match.');
+  if (wasm.pc_model_sizes(shelf, sizeAt, sizeCount) !== sizeCount) throw new Error('The model list does not match.');
   const sizes = ints(sizeAt, sizeCount).slice();
   const vertAt = alloc(sizes[1]), triAt = alloc(sizes[2]);
-  if (!wasm.pc_model_data(vertAt, sizes[1], triAt, sizes[2])) throw new Error('The models did not load.');
+  if (!wasm.pc_model_data(shelf, vertAt, sizes[1], triAt, sizes[2])) throw new Error('The models did not load.');
   const models = {
     verts: floats(vertAt, sizes[1]).slice(),
     tris: ints(triAt, sizes[2]).slice(),
     firsts: Array.from({ length: MODELS }, (_, i) => sizes[3 + i * 2]),
     counts: Array.from({ length: MODELS }, (_, i) => sizes[4 + i * 2]),
   };
+  wasm.blood_free?.(vertAt, sizes[1] * 4);
+  wasm.blood_free?.(triAt, sizes[2] * 4);
 
   const app = wasm.pc_open(Number(query.get('seed')) || (Math.random() * 2 ** 31) >>> 0);
   const instanceFloats = MAX_INSTANCES * INSTANCE_FLOATS;
@@ -71,17 +74,6 @@ async function loadGame() {
   return {
     models,
     start: () => wasm.pc_start(app),
-    // What the intro directs with.
-    stage: {
-      open: () => wasm.pc_stage_open(app),
-      set: (hero, clock, pace, corruption, now) => wasm.pc_stage_set(app, +hero, +clock, pace, corruption, +now),
-      camera: (...numbers) => wasm.pc_stage_camera(app, ...numbers),
-      place: (hero, x, z, aim, drop) => wasm.pc_stage_place(app, hero, x, z, aim, +drop),
-      send: (kind, x, y, z, vx, vy, vz, strikes) => wasm.pc_stage_send(app, kind, x, y, z, vx, vy, vz, +strikes),
-      clear: () => wasm.pc_stage_clear(app),
-      clock: seconds => wasm.pc_stage_clock(app, seconds),
-      burst: (x, y, z, force) => wasm.pc_stage_burst(app, x, y, z, force),
-    },
     pick: boost => !!wasm.pc_pick(app, boost),
     notes() {
       const count = wasm.pc_notes(app, noteAt, MAX_NOTES * NOTE_FLOATS);
@@ -159,7 +151,7 @@ function createHud() {
 
 /** Lowers the picture's resolution when frames run long, and undoes it if that did not help. */
 function createPacer(onChange) {
-  const WINDOW = 45, SLOW = 1000 / 50, SMALLEST = 0.5;
+  const WINDOW = 45, SLOW = 1000 / 43, SMALLEST = 0.5;
   let scale = 1, before = 0, settled = false;
   let times = [];
   return {
@@ -210,6 +202,7 @@ fit();
 
 const audio = createAudio();
 const bars = createBars();
+const edges = createEdges();
 
 /** A tick box that is remembered on this device. */
 function setting(id, fallback, apply) {
@@ -321,12 +314,7 @@ function goFullScreen() {
       .then(() => screen.orientation?.lock?.('landscape')).catch(() => {});
   }
 }
-// The intro plays on this device's first run. It waits for a tap because browsers allow no sound before one.
-let introSeen = false;
-try { introSeen = localStorage.getItem('intro-seen') === '1'; } catch { /* private mode */ }
-$('watch').hidden = !introSeen;
-onTap($('play'), () => { if (introSeen) play(); else watchIntro(); });
-onTap($('watch'), watchIntro);
+onTap($('play'), play);
 onTap($('again'), play);
 
 const cards = [...document.querySelectorAll('[data-boost]')];
@@ -416,25 +404,6 @@ function showStats(now, ms, work, frame) {
   window.pipeCrashersAudio = audio;
 }
 
-const intro = createIntro({
-  game, audio, input, calm, updateHud,
-  render(frame, sign, dt) {
-    renderer.setSign(...sign);
-    bars.update(frame.bars, dt);
-    renderer.render(frame.instances, frame.ranges, frame.camera, calm.checked, bars);
-  },
-  onDone() {
-    introSeen = true;
-    try { localStorage.setItem('intro-seen', '1'); } catch { /* private mode */ }
-    lastMood = -1;
-    fight(1);
-  },
-});
-function watchIntro() {
-  goFullScreen();
-  audio.wake();
-  intro.start();
-}
 const IDLE = { x: 0, z: 0, buttons: 0 };
 let lastSecond = 0;
 let lastMood = -1;
@@ -442,15 +411,13 @@ let last = performance.now();
 function tick(now) {
   requestAnimationFrame(tick);
   const ms = now - last;
+  // Never faster than 60 a second, even on a 120 Hz screen, and half that behind a menu.
+  const resting = body.dataset.phase !== 'play';
+  if (ms < 1000 / (resting ? 30 : 60) - 4) return;
   last = now;
   if (paused || sideways.matches) return;
   time += Math.min(ms, 50) / 1000;
   const began = performance.now();
-  if (intro.running) {
-    intro.tick(Math.min(ms, 50) / 1000, aspect);
-    pacer.add(ms);
-    return;
-  }
   const playing = body.dataset.phase === 'play';
   // A long stall slows the game down instead of skipping ahead.
   const frame = game.frame(Math.min(ms, 50) / 1000, playing && !moveOnAt ? input.read() : IDLE, aspect, calm.checked);
@@ -458,11 +425,13 @@ function tick(now) {
   bars.update(frame.bars, Math.min(ms, 50) / 1000);
   renderer.setSign(...signFor(s, frame.camera[19]));
   renderer.render(frame.instances, frame.ranges, frame.camera, calm.checked, bars);
+  const spots = frame.bars.slice(), view = frame.camera.slice();
   audio.react(s.events, s.streak);
   const notes = game.notes();
   if (playing) {
     updateHud(s);
-    showNotes(notes, frame.camera);
+    showNotes(notes, view);
+    edges.show(view, spots);
     if (s.phase === PLAYING && !!s.rampage !== raging) {
       raging = !!s.rampage;
       if (raging) {
@@ -492,7 +461,7 @@ function tick(now) {
   const danger = playing && s.phase === PLAYING && s.clock < LOW_CLOCK;
   const mood = !playing || s.phase !== PLAYING ? 0 : danger ? 1 : Math.min(1, 0.3 + 0.12 * (s.wave - 1));
   if (mood !== lastMood) audio.setMood(lastMood = mood, danger);
-  pacer.add(ms);
+  if (!resting) pacer.add(ms);
   if (stats) showStats(now, ms, performance.now() - began, frame);
 }
 requestAnimationFrame(tick);

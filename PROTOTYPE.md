@@ -2,20 +2,67 @@
 
 ## Question
 
-What does the game look like as full cyberpunk instead of comic?
+How good can the game look with all its art made in Blood, while still running in a browser on a phone?
 
 ## Answer
 
-A rooftop in the rain over a black and dark red city. The heroes wear black armour, and only their eyes and weapons glow. Everything that glitches is made of terminal symbols, and the scene tells the story of the last runner. The heroes keep their tiny proportions and the gothic titles stay.
+Settled by the owner on 2027-01-01, after playing it. The heroes and errors stay chunky toys, rebuilt with more detail and brought to life with animation. A realistic look was built and dropped: it cost more, heated the owner's phone, and did not make the game more immersive.
 
-This replaces the comic look: no ink outlines, no halftone dots, no stepped light.
+The world is unchanged: a rooftop in the rain over a black and dark red city. The heroes wear black armour, and only their eyes and weapons glow. Everything that glitches is made of terminal symbols, and the scene tells the story of the last runner. The gothic titles stay.
 
 How the owner got there:
 
-1. Three looks were built: the red room with neon only on the heroes, a neon server hall, and a full neon city.
-2. The owner picked the city "with red dark style" of the red room, and asked for less neon on the characters.
-3. Of black armour and painted armour, the owner picked black.
-4. The owner asked for terminal symbols in the glitches and the scene, "revealing more of the world", and loved the result.
+1. The owner wanted old archetypes blended with robots, desperation, and heroes who fight bravely to the end. Only three things had to stay: black armour, the black and red city, and terminal symbols.
+2. Three realistic versions were built, each with its own light. The owner picked the first.
+3. The owner's phone heated up. A lighter setting for phones cut the work by two thirds.
+4. The owner went back to the toys, and asked for the new ideas to be used on them and for livelier animation.
+
+An earlier round chose this city over a comic look: no ink outlines, no halftone dots, no stepped light.
+
+## The toys (`src/toys.blood`)
+
+| Toy | What it is |
+|---|---|
+| Lin | The last runner: pointed hood, breathing mask, scarf, torn coat, three plates on one shoulder |
+| Enforce | A riot knight: dome shoulders, tabard, three-barrel gun, the last build logs pinned to the armour |
+| Looker | A monk: round helmet with one big eye, robe, prayer beads, broken halo, staff |
+| Mites and bugs | Beasts on six legs with two raised claws |
+| Blocks | A furnace with a face and two big fists |
+| Code smells | A leaking gas sac under a cracked dome |
+| Runner 03 | A dead Lin without a coat, sitting by the Deploy door, at 28% brightness |
+
+| Part | Colour |
+|---|---|
+| Hero armour / its edges | `24262d` / `626874` bare metal |
+| Cloth / hood and coat / joints | `14141a` / `0d0b0e` / `0c0d10` matte |
+| Bone plates / paper | `b7a68e` / `a8977e` |
+| Hero colour | Lin `ff6a10`, Enforce `2a62d8`, Looker `c42480` |
+| Hero lights, brightness 1.2 to 1.7 | Lin `ff8a1a`, Enforce `2fd8ff`, Looker `ff4fc8` |
+| Enemy shell / flesh / claws | `2a0a10` / `1a060a` / `5c3a38` |
+| Enemy light, brightness 1.4 to 3.4 | `ff2434`; code smells `9cff2a`, `b6ff3a`, `d8ff7a` |
+
+## How they move (`src/motion.blood`)
+
+Looks only: rules, speeds, timing and reach are unchanged. Hits still land on the first frame of an attack, so the life is in the swing, the follow-through and the recovery. Every part of a pose sits on a spring, so moves overshoot, settle and run into each other. Everything stops in the freeze on impact.
+
+| Who | Moves |
+|---|---|
+| Lin | Runs with the blade trailing behind. The last slash is a full turn in 0.3 s. Skids out of a dash. |
+| Enforce | Stomps. The gun kicks back and the barrels spin. Landing squashes the body by 34%, then it springs up. |
+| Looker | Leans into the glide. The halo spins up while charging. The beam throws the body back. |
+| Mites and bugs | Three feet down, three in the air. They rear up with claws raised, then strike. |
+| Blocks | Raise both fists overhead and slam. |
+| Code smells | Swell by 26%, then flatten. |
+| Every hero | Looks at the nearest error within 7. Breathes hard in the last 15 seconds. Raises the weapon after a win, slumps after a loss. |
+
+## Cost
+
+| | Before | Toys | Realistic, full / phone setting |
+|---|---|---|---|
+| One frame at 1688 × 780 on an M1 Pro | 1.72 ms | 1.75 ms | 8 to 9 ms / 3 ms |
+| `pipe.wasm` | 254 KB | 320 KB | |
+
+- The game now draws at most 60 frames a second, and 30 behind a menu, so phones with a 120 Hz screen stay cooler.
 
 ## The story
 
@@ -23,9 +70,11 @@ You are runner 04, the last one still working. Runners 01 to 03 are lost, nobody
 
 The humans left, but their agents are still running with nobody there to turn them off, so the slop never stops. The general who talks to you is a machine too. He is bitter about being abandoned, proud of the machines that stayed, and now and then lets slip that he still hoped the humans would come back.
 
-## Values
+## The world
 
-Light, in linear colour, is in `LOOK` in `web/looks.js`:
+These are the values of the old room, which is gone. The arena's light is under "Prototype: the rooftop arena".
+
+Light, in linear colour:
 
 | What | Value |
 |---|---|
@@ -39,10 +88,6 @@ Light, in linear colour, is in `LOOK` in `web/looks.js`:
 
 | Part | Colour |
 |---|---|
-| Hero armour / under-suit | `3f434c` bare metal / `17191e` matte |
-| Hero painted lines | Lin `ff7a1a`, Enforce `2f6fe0`, Looker `d8328f` |
-| Hero lights, brightness 1.5 | Lin `ff8a1a`, Enforce `2fd8ff`, Looker `ff4fc8` |
-| What glows | Lin's visor and blade; Enforce's visor, reactor and muzzles; Looker's eye and staff gem |
 | City neon, at 42% | `b80f1a`, `7a0a12`, `ffb48c` |
 | Signs | `d41a26`, `8a1019`, `ffc9ae` |
 | Enemy edge light | 2.6, 0.03, 0.08; code smells 0.4, 1.5, 0.04 |
@@ -64,9 +109,12 @@ Light, in linear colour, is in `LOOK` in `web/looks.js`:
 
 ## Left for the final build
 
-- Try it on a real phone. In headless Chrome on a computer it held 60 fps at 1280 × 640 and at 1688 × 780.
+- The toys have not been tried on a real phone for a long run. The owner's phone heated up with the realistic look, not checked since.
+- Some intro close-ups, such as "Slash the bugs", cut off the heroes' heads.
 
 # Prototype: the intro
+
+Removed on 2027-01-02, together with the old room it was filmed in. A new intro is planned. The last commit with its code is `290b44c` (`web/intro.js`, `web/intro.css` and the `pc_stage_*` functions in `src/browser.blood`).
 
 ## Question
 
@@ -316,3 +364,138 @@ A clumsy bot, so only a hint. Measured before the look and hit feel were merged.
 - Nothing announces that properties become random at wave 14.
 - The frame rate on a phone with many shields was not measured.
 - No tests cover the new rules yet. The bot in `src/sim_tests.blood` learned to swap for a property, and one cooldown check changed with the new way of counting waits.
+
+# Prototype: the map and the camera
+
+## Question
+
+Which map, movement and camera make the game feel like a real hack and slash?
+
+## Answer
+
+One wide arena where errors come from every side, with a low, panoramic camera behind the hero that turns with the fight. It looks far ahead, so the map stays in view while fighting. Lin slides from error to error, and every hero can attack straight out of a dash, a jump landing or a blink.
+
+How the owner got there:
+
+1. Three grey maps were built: one wide arena seen from above, a chain of arenas that lock until cleared, and an open loop of plazas with the camera low behind the hero. The owner went for the arena, "but not that entirely", and sent pictures of Marvel Future Fight and Space Marine 2: a camera that shows more of the map while fighting.
+2. Three cameras were built on a larger arena: panoramic and always facing the same way, panoramic and turning, and over the shoulder. The owner preferred the turning one "a lot".
+3. The owner set its numbers with sliders and called it settled. They like the arena as it is.
+
+The arena was grey blocks at this point. What it looks like now is in "Prototype: the rooftop arena" below.
+
+## Values the owner chose
+
+They live in `src/feel.blood`.
+
+| What | Value |
+|---|---|
+| Camera distance, behind the point it follows | 8.4 m |
+| Camera height | 4.30 m |
+| Angle down | 13.5° (looks at a point 1.25 m high, 4.304 m past the one it follows) |
+| View, top to bottom | 59° |
+| Top turning speed | 1.70 radians a second |
+| Catches up, and in a dash | 6.0 and 4.4 a second |
+| Backs off for a wide crowd | up to 22% |
+| Moves in on big hits / widens on dashes | 14% / 10% |
+| Hero speed | 1.25× (Lin 8.75, Enforce 5.75, Looker 4.25 m/s) |
+| Least speed while attacking | 0.70× |
+| Lin's speed after a dash | 7.0 m/s |
+| Lin slides to an error, at most | 3.2 m |
+| An early press counts for | 0.30 s |
+
+## Values the owner did not tune
+
+Set by the agent and played as they are. The owner likes the arena:
+
+| What | Value |
+|---|---|
+| Looks ahead of a running hero | 0.8 m |
+| Leans to the crowd | 16% of the way to its middle |
+| Attacks look for an error | Lin 5.2 m, Enforce 6 m, Looker 10 m away, 1.0 radian to each side |
+| Slow motion on the last error of a wave | 0.45 s at 0.3 speed |
+| Attack out of a dash / landing / blink | after 0.15 s / 0.05 s after landing / 0.11 s |
+| Looker's charge after a blink | 0.16 s instead of 0.38 s |
+| Arena | 46 × 36 m, a pillar in the middle, four more, eight low covers, six breaches |
+
+## How it works
+
+- **Camera** (`src/cam.blood`): running sideways brings it round. With errors within 9.5 m it turns towards the crowd instead, once its middle is more than 0.35 radians off. The stick always goes the way the camera looks.
+- **Walls** (`src/map.blood`): errors walk straight at the hero when nothing is in the way, and otherwise follow a map of steps that is redone five times a second. Attacks don't go through walls, but do go over low cover. Dashes, jumps and blinks cross low cover and always end on free floor. Anything tall between the camera and the hero sinks.
+- **Attacks** (`src/sim.blood`): with the stick at rest, attacks turn to the nearest error. The rapid move can now also interrupt Looker's charge.
+- **Errors** come in packs of four from one breach, mostly from ahead. The breach flares up half a second before the first one comes out. Red arrows at the edge of the screen point to the ones out of view.
+- **Clock:** unchanged. Errors come to the hero, so no time is lost walking.
+- **Reduce flashing and shake** halves the turning, and turns off the slow motion, the moves in and the widening.
+- Damage, shields, the rampage, cooldowns and the cost of a hit are unchanged.
+
+## Watch out for in the final build
+
+- The owner played it on their phone and it works for them. The frame rate itself was not measured.
+- A test bot got to wave 4 here, the same as in the old room, so the balance looks close. That was one run each, so only a hint.
+- Heroes are now seen mostly from behind, and the horizon is always in view.
+- The rules are tested on the arena since the old room was removed. The camera and chaining have no tests of their own.
+
+# Prototype: the rooftop arena
+
+## Question
+
+What does the wide arena look like as the rooftop in the rain, seen from every side, without getting heavy for a phone?
+
+## Answer
+
+Settled by the owner on 2027-01-02, after playing it. The arena is the same wet roof over the black and red city as the old room, with a landmark on each side and breaches that flare up before errors come out. The new heroes and errors are in it unchanged: the owner called them "AMAZING" from the new camera.
+
+## What is where
+
+Sides are as seen at the start of a run.
+
+| Where | What |
+|---|---|
+| Ahead | The Deploy tower: a red cross and `exit 1`, then a green tick and `exit 0` once the wave is clear |
+| Right | A giant `$ ci status` terminal |
+| Behind | The Merge Hotel |
+| Left | Three walls of scrolling build logs |
+| Middle of the roof | A server tower with the CI screen on all four sides |
+| Other pillars / low cover | Server racks / air conditioners and crates |
+| Edge | A low wall with a red strip, the runner's log scrolling all the way round, masts and hanging signs |
+| Three corners | Runners 01, 02 and 03, each with `signal lost` painted in front |
+| Floor | `RUNNER 04`, `$ git blame`, `> no humans found`, `$ whoami`, `lint > types > lookup > deploy` |
+
+## Values
+
+Light is in `LOOK` in `web/looks.js`, in linear colour:
+
+| What | Value |
+|---|---|
+| Sky / ground light | 0.15, 0.045, 0.05 / 0.014, 0.004, 0.005 |
+| Key light | 0.85, 0.68, 0.66 |
+| Lamps (place from the middle, colour) | 0, 4.2, −0.5: 9, 1.6, 1.1 · −12, 3.4, 4 and 12, 3.4, 4: 7, 0.35, 0.4 |
+| Fog, colour and density | 0.03, 0.0034, 0.0054 at 0.022, from 34 m |
+| Hero light on the roof / on their own edge | 1.3 / 0.5 |
+| Windows and logs on the towers | 1.8 times the old room's size |
+| Breach light, waiting / flaring | 0.3 / 2.6 |
+| City rows, past the roof edge | 14, 27.5 and 44 m, tops around −5.5, 6 and 15 m |
+
+## How it works
+
+- **Models** are in `src/rooftop.blood` and placed by `src/arena.blood`. The roof and the city are one model each. Floor slabs are flat squares and far things are plain boxes, which keeps them cheap.
+- **Only what the camera sees** is drawn of everything that is not the roof or the city (`sees` in `src/arena.blood`).
+- **Light turns with the camera** (`uTurn` in `web/shaders.js`), so a hero is lit alike from every side.
+- **Tall things and breaches** sink into the roof while they hide the hero.
+- **Breaches:** the next one is now picked before its pack instead of with its first error, so it can flare up half a second ahead. A pack takes as long as before. One red lamp moves to the breach that is open.
+- **Chunks** bounce off the roof's edge, or fly over it and fall to the street.
+- **Reduce flashing and shake** keeps the breaches steady and dimmer, stops the log along the edge, and stops signs from blinking.
+
+## Cost
+
+Graphics work per frame at 1688 × 780 on the owner's Mac, in headless Chrome:
+
+| Grey arena | Rooftop arena | Old room |
+|---|---|---|
+| 1.8 ms | 1.8, 3.8 and 4.4 ms, in three runs | 5.3 and 4.3 ms, in two runs |
+
+The runs differ because the graphics chip changes its speed, so only read these as "not heavier than the old room". `pipe.wasm` is 384 KB.
+
+## Left for the final build
+
+- The owner says it works. Whether a phone stays cool over several full rounds was asked but not answered.
+- There is no intro, so nothing teaches the controls before the first wave. The title screen lists the keys on a computer.

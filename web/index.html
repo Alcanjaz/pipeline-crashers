@@ -23,7 +23,6 @@
 <meta property="og:image:alt" content="Looker with a glowing staff, Lin and Enforce side by side in the rain, above the title Pipe Crashers">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="intro.css">
 <link rel="preload" href="fonts/grenze-gotisch-800.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="pipe.wasm" as="fetch" type="application/wasm" crossorigin>
 </head>
@@ -42,11 +41,6 @@
 <div id="banner" role="status"></div>
 <p id="order" aria-live="polite"></p>
 
-<!-- The intro -->
-<p id="say" role="status"><b></b><span></span></p>
-<div id="big" aria-hidden="true"></div>
-<button id="skip" type="button">Skip</button>
-
 <div id="pad">
   <button id="swap" type="button"><span id="swap-name">Enforce</span><small>Swap</small></button>
   <button id="rapid" type="button"><span class="ring"></span><span id="rapid-name">Dash</span></button>
@@ -59,7 +53,6 @@
     <p>Smash endless slop waves before the CI times out.<br>Land hits without getting hurt to earn upgrades.</p>
     <div class="start">
       <button class="go" id="play" type="button" disabled>Loading</button>
-      <button id="watch" type="button" hidden>Watch intro</button>
     </div>
     <ul>
       <li style="--c:var(--lin)"><b>Lin</b> <span>Fast slashes. Dashes through enemies.</span></li>
