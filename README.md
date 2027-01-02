@@ -60,7 +60,7 @@ The game flashes and shakes a lot. "Reduce flashing and shake", on the title and
 
 You need:
 
-- [Blood](https://github.com/anomalyco/blood#get-started). The game was built with 0.0.20. Blood is pre-alpha, so other versions may not compile it.
+- [Blood](https://github.com/anomalyco/blood#get-started) 0.0.30: `blood toolchain install 0.0.30`. `package.blood` asks for exactly that version, because Blood is pre-alpha and others may not compile the game.
 - `wasm-ld`, which on macOS comes with `brew install lld`.
 - Node.js 20.11 or newer. There are no npm packages to install.
 
@@ -114,7 +114,7 @@ There are no model files: Blood builds them from simple shapes. The music and th
 
 ## Change the sound
 
-The rendered files are in git, so you only need this to change them. It runs on macOS and needs a [blood-sound](https://github.com/anomalyco/blood-sound) checkout at the commit named in `music/make.sh`, and Blood 0.0.30, which is newer than the one the game uses.
+The rendered files are in git, so you only need this to change them. It runs on macOS and needs a [blood-sound](https://github.com/anomalyco/blood-sound) checkout at the commit named in `music/make.sh`, and Blood 0.0.30, the same version as the game.
 
 ```sh
 export BLOOD_SOUND=~/blood-sound BLOOD_BIN=~/blood-0.0.30/blood
