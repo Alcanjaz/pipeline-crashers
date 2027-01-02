@@ -18,15 +18,11 @@ pub fn start(app: u64) {
 }
 
 /// Aims the camera from the page, for the title screen: where it is, what it looks at, and its view in radians.
-/// `sign` puts up the neon title. The next run takes the camera back.
+/// The next run takes the camera back.
 @export("pc_shot")
-pub fn shot(app: u64, ex: f32, ey: f32, ez: f32, fx: f32, fy: f32, fz: f32, fov: f32, sign: bool) {
+pub fn shot(app: u64, ex: f32, ey: f32, ez: f32, fx: f32, fy: f32, fz: f32, fov: f32) {
     std.hot.with_box_mut<App, ()>(app) { mut a =>
-        let lit = a.game.shot.sign
-        a.game.shot = pipe.cam.Shot {
-            on: true, eye: math.Vec3.new(ex, ey, ez), focus: math.Vec3.new(fx, fy, fz), fov
-            sign: if sign { std.f32.max(0.0, lit) } else { -1.0 }
-        }
+        a.game.shot = pipe.cam.Shot { on: true, eye: math.Vec3.new(ex, ey, ez), focus: math.Vec3.new(fx, fy, fz), fov }
     }
 }
 

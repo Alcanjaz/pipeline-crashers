@@ -89,3 +89,22 @@ priv fn shaken(calm: bool) -> f32 {
     s.build(g, 0.0, 1.8, calm)
     std.f32.abs(s.camera[16])
 }
+
+test "the page aims the camera on the title screen, and the next run takes it back" {
+    let g = pipe.sim.Game.new(5)
+    let s = pipe.scene.Scene.new()
+    g.shot = pipe.cam.Shot { on: true, eye: math.Vec3.new(-3.0, 1.3, 0.0), focus: math.Vec3.new(-23.0, 5.0, 0.0), fov: 0.8 }
+    g.tick(0.016, pipe.sim.Input {})
+    s.build(g, 0.016, 1.8, true)
+    assert std.f32.abs(s.camera[16] + 3.0) < 0.01
+    // The neon title is in view: twelve letters, each cut out of its own tile.
+    let letters: u64 = 0
+    let screens = s.lists[pipe.models.Model.Screen.id()]
+    for i in 0..screens.len() / pipe.scene.FLOATS_PER_INSTANCE {
+        let id = screens[i * pipe.scene.FLOATS_PER_INSTANCE + 15]
+        if id >= 20.0 && id < 28.0 { letters += 1 }
+    }
+    assert letters == 12
+    g.start()
+    assert !g.shot.on
+}

@@ -5,7 +5,8 @@ import { createAudio } from './audio.js';
 import { createBars } from './bars.js';
 import { createGeneral, clearedLine, LOST_LINE } from './general.js';
 import { createEdges } from './edges.js';
-import { createMenus } from './menus.js';
+import { createTitle } from './title.js';
+import { neon } from './neon.js';
 
 const MAX_INSTANCES = 5000;
 const INSTANCE_FLOATS = 16;
@@ -81,8 +82,8 @@ async function loadGame() {
       const v = floats(noteAt, count * NOTE_FLOATS);
       return Array.from({ length: count }, (_, i) => v.slice(i * NOTE_FLOATS, (i + 1) * NOTE_FLOATS));
     },
-    /** Aims the camera from here until the next run. `sign` puts up the neon title. */
-    shot: (eye, focus, fov, sign) => wasm.pc_shot(app, ...eye, ...focus, fov, sign ? 1 : 0),
+    /** Aims the camera from here until the next run. */
+    shot: (eye, focus, fov) => wasm.pc_shot(app, ...eye, ...focus, fov),
     place: (hero, x, z, aim, drop) => wasm.pc_place(app, hero, x, z, aim, drop ? 1 : 0),
     nextWave: () => !!wasm.pc_next_wave(app),
     frame(dt, input, aspect, calm) {
@@ -190,6 +191,7 @@ canvas.addEventListener('webglcontextlost', e => e.preventDefault());
 canvas.addEventListener('webglcontextrestored', () => { renderer = createRenderer(canvas, game.models); fit(); });
 
 stopTapZoom(document);
+for (const h of document.querySelectorAll('h2')) neon(h, h.textContent);
 const input = createInput({ zone: $('stick-zone'), stick: $('stick'), action: $('action'), rapid: $('rapid'), swap: $('swap') });
 const updateHud = createHud();
 const pacer = createPacer(() => fit());
@@ -203,7 +205,7 @@ function fit() {
 }
 new ResizeObserver(fit).observe(canvas);
 fit();
-const menus = createMenus(game);
+const title = createTitle(game);
 document.fonts.load('40px "Nova Square"').then(() => renderer.setTitle());
 
 const audio = createAudio();
@@ -256,9 +258,9 @@ addEventListener('keydown', e => { if (e.code === 'Escape') setPaused(!paused); 
 onTap($('pause'), () => setPaused(true));
 onTap($('continue'), () => { setPaused(false); audio.wake(); });
 
-function announce(text) {
+function announce(text, color = '') {
   const banner = $('banner');
-  banner.textContent = banner.dataset.text = text;
+  neon(banner, text, color);
   banner.classList.remove('show');
   void banner.offsetWidth;
   banner.classList.add('show');
@@ -344,7 +346,7 @@ function showUpgrades(s) {
     $('cards').inert = true;
     setTimeout(() => { $('cards').inert = false; }, 450);
   }
-  $('upgrade-title').textContent = $('upgrade-title').dataset.text = `Slop wave ${s.wave} cleared`;
+  neon($('upgrade-title'), `Slop wave ${s.wave} cleared`);
   $('upgrade-line').textContent = s.owed === 1 ? 'Pick an upgrade for all three heroes.' : `Pick ${s.owed} upgrades for all three heroes.`;
   const lines = describe(s);
   cards.forEach((card, i) => {
@@ -425,16 +427,17 @@ function tick(now) {
   time += Math.min(ms, 50) / 1000;
   const began = performance.now();
   const playing = body.dataset.phase === 'play';
-  menus.frame(Math.min(ms, 50) / 1000, aspect, calm.checked);
+  const onTitle = body.dataset.phase === 'menu' && !$('title-card').hidden;
+  if (onTitle) title.frame(Math.min(ms, 50) / 1000, aspect, calm.checked);
   // A long stall slows the game down instead of skipping ahead.
   const frame = game.frame(Math.min(ms, 50) / 1000, playing && !moveOnAt ? input.read() : IDLE, aspect, calm.checked);
   const s = status = frame.status;
   bars.update(frame.bars, Math.min(ms, 50) / 1000);
-  renderer.edge = resting && !s.phase ? 0.35 : 1;
+  renderer.edge = onTitle ? 0.35 : 1;
   renderer.setSign(...signFor(s, frame.camera[19]));
   renderer.render(frame.instances, frame.ranges, frame.camera, calm.checked, bars);
   const spots = frame.bars.slice(), view = frame.camera.slice();
-  if (s.phase) audio.react(s.events, s.streak);
+  if (!onTitle) audio.react(s.events, s.streak);
   const notes = game.notes();
   if (playing) {
     updateHud(s);
@@ -443,7 +446,7 @@ function tick(now) {
     if (s.phase === PLAYING && !!s.rampage !== raging) {
       raging = !!s.rampage;
       if (raging) {
-        announce('Slop rampage');
+        announce('Slop rampage', 'var(--hero)');
         audio.play('earned');
       }
     }

@@ -43,6 +43,7 @@ pub fn pipe.scene.Scene.put_arena(mut s: pipe.scene.Scene, g: pipe.sim.Game, cal
     for i in 0..g.map.breaches.len() { s.put_gate(g, i, calm) }
     s.put_log(g, calm)
     s.put_city_lights(g, calm)
+    s.put_title(g, calm)
     s.put_paint()
     s.put_lost()
     s.put_cars(g)
@@ -236,13 +237,13 @@ priv fn pipe.scene.Scene.put_drops(mut s: pipe.scene.Scene, g: pipe.sim.Game) {
 }
 
 /// The neon title on the edge of the roof. Each letter is its own tube: some hold, some flicker, and one hangs loose.
-pub fn pipe.scene.Scene.put_title(mut s: pipe.scene.Scene, g: pipe.sim.Game, calm: bool) {
+priv fn pipe.scene.Scene.put_title(mut s: pipe.scene.Scene, g: pipe.sim.Game, calm: bool) {
     let steel = pipe.fx.Tint { r: 0.05, g: 0.03, b: 0.032 }
     let bone = pipe.fx.Tint.hex(0xffb48c, 1.35)
     let red = pipe.fx.Tint.hex(0xff1a2e, 2.6)
-    let lit = g.shot.sign
     // The side with the walls of build logs: dark, and only one breach.
     let face = side(3)
+    if !s.shows(face.mul(at(0.0, 0.0, -24.0)), 12.0) { return }
     // Row, first letter's place, letters by their number in `paintTitle` in web/looks.js.
     let rows: [(f32, f32, [u32; 8], u64); 2] = [(9.7, -9.1, [0, 1, 0, 2, 0, 0, 0, 0], 4), (6.0, -9.1, [3, 4, 5, 6, 7, 2, 4, 6], 8)]
     let n: u64 = 0
@@ -255,7 +256,7 @@ pub fn pipe.scene.Scene.put_title(mut s: pipe.scene.Scene, g: pipe.sim.Game, cal
             let loose = n == 11
             let place = face.mul(if loose { at(x + 0.3, y - 0.7, -23.7).mul(math.Mat4.from_rotation_z(-0.4)) } else { at(x, y, -23.8) })
             // They light one after another, each with a stutter.
-            let since = lit - 0.25 - 0.085 * n.to_f32()
+            let since = g.sign - 0.25 - 0.085 * n.to_f32()
             let beat = std.f32.fract(s.noise[n * 3 + 40] * 13.0 + std.f32.floor(g.now * 14.0) * 0.618_034)
             let gain: f32 = if calm { 1.0 } else if since < 0.0 { 0.0 } else if since < 0.35 { if beat > 0.5 { 1.0 } else { 0.1 } } else { 1.0 }
             if !calm && since > 0.35 {

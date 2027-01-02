@@ -79,8 +79,6 @@ pub fn Scene.build(mut s: Scene, g: pipe.sim.Game, dt: f32, aspect: f32, calm: b
     for list in mut s.lists { list.clear() }
     let f = g.feel
     let c = g.cam
-    // Before a run the camera drifts round the start.
-    if g.phase is .Ready && !g.shot.on { c.turn += std.f32.sin(g.now * 0.2) * 0.25 }
     let power = g.fx.shake * g.fx.shake * (if calm { 0.05 } else { 0.5 * std.f32.min(2.0, pipe.fx.combo_shake(g.streak)) })
     // A close camera needs less of it.
     let close = std.f32.min(1.0, f.back / 8.0)
@@ -104,7 +102,6 @@ pub fn Scene.build(mut s: Scene, g: pipe.sim.Game, dt: f32, aspect: f32, calm: b
     s.ahead_z = az
     s.wide = std.f32.tan(fov * 0.5) * aspect
     s.put_arena(g, calm)
-    if shot.on && shot.sign >= 0.0 { s.put_title(g, calm) }
     s.put_names(g)
     s.put_data(g)
     s.put_hero(g, dt)

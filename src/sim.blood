@@ -142,6 +142,8 @@ pub struct Game {
     /// The map in play, its numbers and its camera.
     map: pipe.map.Map, feel: pipe.feel.Feel, cam: pipe.cam.Cam, calm: bool = false
     shot: pipe.cam.Shot = pipe.cam.Shot {}
+    /// Seconds since the neon title was switched on.
+    sign: f32 = 0.0
     /// Seconds left of slow motion, the breach in use and how many errors it still sends.
     slow: f32 = 0.0, mouth: u64 = 0, pack: u32 = 0
     phase: Phase = .Ready
@@ -342,6 +344,7 @@ pub fn Game.tick(mut g: Game, frame: f32, input: Input) {
     g.held.x = x
     g.held.z = z
     g.fx.turn = g.cam.turn
+    g.sign += dt
     g.fx.settle(dt)
     let left = dt
     if g.slow > 0.0 {
@@ -366,7 +369,6 @@ pub fn Game.tick(mut g: Game, frame: f32, input: Input) {
 priv fn Game.follow(mut g: Game, stick_x: f32, dt: f32) {
     if g.shot.on {
         g.cam.turn = g.shot.turn()
-        if g.shot.sign >= 0.0 { g.shot.sign += dt }
         g.map.settle(dt, g.shot.eye.x, g.shot.eye.z, g.player.x, g.player.z)
         return
     }
@@ -394,7 +396,7 @@ priv fn Game.step(mut g: Game, dt: f32) {
     g.rapid_wish -= dt
     g.swap_wish -= dt
     // On the title screen the hero can move, but there is nothing to fight.
-    if g.phase is .Ready && g.shot.on { g.step_player(dt) }
+    if g.phase is .Ready { g.step_player(dt) }
     if g.phase is .Playing {
         g.step_map(dt)
         g.clock = std.f32.max(0.0, g.clock - dt)
@@ -427,7 +429,7 @@ priv fn Game.finish(mut g: Game, phase: Phase) {
 
 priv fn Game.corruption_goal(g: Game) -> f32 {
     match g.phase {
-        .Ready => if g.shot.on { 0.3 } else { 0.55 },
+        .Ready => 0.3,
         .Cleared => 0.0,
         .TimedOut => 1.0,
         .Playing => {

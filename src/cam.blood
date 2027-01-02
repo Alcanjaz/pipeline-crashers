@@ -17,8 +17,6 @@ pub struct Shot {
     on: bool = false
     eye: math.Vec3 = math.Vec3.ZERO, focus: math.Vec3 = math.Vec3.ZERO
     fov: f32 = 1.0
-    /// Seconds the neon title has been lit, or below zero when it is not there.
-    sign: f32 = -1.0
 }
 
 /// Which way it looks, as [[Cam.turn]].

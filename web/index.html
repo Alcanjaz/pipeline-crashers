@@ -23,8 +23,7 @@
 <meta property="og:image:alt" content="Looker with a glowing staff, Lin and Enforce side by side in the rain, above the title Pipe Crashers">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="menus.css">
-<link rel="preload" href="fonts/grenze-gotisch-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/nova-square.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="pipe.wasm" as="fetch" type="application/wasm" crossorigin>
 </head>
 <body data-phase="loading">
@@ -50,8 +49,8 @@
 
 <main id="menu">
   <section id="title-card">
-    <h1 data-text="Pipe Crashers">Pipe Crashers</h1>
-    <p>Smash endless slop waves before the CI times out.<br>Land hits without getting hurt to earn upgrades.</p>
+    <!-- On screen this is the sign on the roof, drawn by the game. -->
+    <h1>Pipe Crashers</h1>
     <div class="start">
       <button class="go" id="play" type="button" disabled>Loading</button>
     </div>
@@ -62,7 +61,7 @@
     </ul>
   </section>
   <section id="end-card" hidden>
-    <h2 data-text="CI timed out">CI timed out</h2>
+    <h2>CI timed out</h2>
     <p id="end-order" class="order"></p>
     <p id="end-line"></p>
     <dl>
@@ -93,7 +92,7 @@
 </section>
 
 <section id="paused" hidden>
-  <h2 data-text="Paused">Paused</h2>
+  <h2>Paused</h2>
   <button class="go" id="continue" type="button">Continue</button>
 </section>
 <div id="rotate"><b>Turn your phone sideways</b></div>

@@ -1,7 +1,6 @@
 @font-face {
-  font-family: "Grenze Gotisch";
-  src: url(fonts/grenze-gotisch-800.woff2) format("woff2");
-  font-weight: 800;
+  font-family: "Nova Square";
+  src: url(fonts/nova-square.woff2) format("woff2");
   font-display: swap;
 }
 :root {
@@ -12,12 +11,16 @@
   --red: #ff2a3c;
   --dark: #050203;
   --loud: "HelveticaNeue-CondensedBlack", "Helvetica Neue Condensed", Impact, "Roboto Condensed", "Arial Narrow", sans-serif;
-  --gothic: "Grenze Gotisch", "HelveticaNeue-CondensedBlack", Impact, "Roboto Condensed", serif;
+  --neon: "Nova Square", ui-rounded, system-ui, sans-serif;
   --mono: ui-monospace, Menlo, "Roboto Mono", monospace;
   --top: max(10px, env(safe-area-inset-top, 0px));
   --side-l: max(18px, env(safe-area-inset-left, 0px));
   --side-r: max(18px, env(safe-area-inset-right, 0px));
   --bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  /* Further in, for the menus. */
+  --edge-l: max(4vw, var(--side-l));
+  --edge-r: max(4vw, var(--side-r));
+  --edge-b: max(4.5vh, var(--bottom));
 }
 /* No double-tap zoom anywhere. Pinching still works on the menus. */
 * { box-sizing: border-box; touch-action: manipulation; }
@@ -104,7 +107,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid #fff; outline-off
 .rampage #rage { display: block; }
 .rampage #meter { height: 14px; }
 .rampage #count { transform: scale(calc(1 + .5 * var(--rage, 0))); transform-origin: bottom; }
-.rampage #hud #meter-note { font: 800 26px/1 var(--gothic); color: #fff; }
+.rampage #hud #meter-note { font: 400 23px/1.1 var(--neon); color: #fff; text-shadow: 0 0 12px var(--hero), 0 1px 3px #000; }
 #notes { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
 .note { position: absolute; translate: -50% -100%; white-space: nowrap; text-align: center; font: 700 13px/1.2 var(--mono); text-shadow: 0 1px 2px #000, 0 0 6px #000; animation: note .75s ease-out forwards; }
 .note b { display: block; font: 800 18px/1.1 var(--mono); }
@@ -131,14 +134,16 @@ button:focus-visible, input:focus-visible { outline: 3px solid #fff; outline-off
   width: fit-content;
   margin: 0 auto;
   white-space: nowrap;
-  font: 800 clamp(52px, 20vh, 150px)/.82 var(--gothic);
-  letter-spacing: -.015em;
-  text-shadow: 0 3px 0 #000, 0 0 24px #000;
+  font-size: clamp(46px, 16vh, 124px);
+  line-height: 1;
   pointer-events: none;
   opacity: 0;
 }
 #banner.show { animation: banner 1.5s ease-out; }
-@keyframes banner { 0% { opacity: 0; transform: scale(1.5); } 10%, 70% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes banner { 0% { opacity: 0; } 10%, 75% { opacity: 1; } 100% { opacity: 0; } }
+/* It stutters on like a tube, and off again. */
+body:not(:has(#calm:checked)) #banner.show { animation: tube-on 1.5s linear; }
+@keyframes tube-on { 0% { opacity: 0; } 3% { opacity: .9; } 7% { opacity: .15; } 11% { opacity: 1; } 15% { opacity: .35; } 19%, 78% { opacity: 1; } 82% { opacity: .25; } 86% { opacity: .8; } 100% { opacity: 0; } }
 
 /* What the general says: at the bottom between the thumbs, then on the card that follows. */
 #order {
@@ -147,9 +152,10 @@ button:focus-visible, input:focus-visible { outline: 3px solid #fff; outline-off
   margin: 0;
   text-align: center;
   text-wrap: balance;
-  font: 800 clamp(26px, 6vh, 44px)/.95 var(--gothic);
-  color: #ffc9ae;
-  text-shadow: 0 2px 0 #000, 0 0 16px #000, 0 0 30px #000;
+  font-size: clamp(20px, 4.8vh, 34px);
+  line-height: 1.15;
+  color: #ffe0d0;
+  text-shadow: 0 0 2px #000, 0 1px 4px #000, 0 0 14px rgb(255 130 70 / .8), 0 0 30px #000;
   pointer-events: none;
   opacity: 0;
 }
@@ -193,120 +199,99 @@ body:not([data-phase=play]) #order { visibility: hidden; }
 #pips i { width: 11px; height: 11px; border-radius: 3px; background: rgb(255 255 255 / .2); }
 #pips i.on { background: var(--hero); }
 
-/* The menus are one black wall, torn along its right edge. Red shows through the tear,
-   and the room behind it. */
+/* Neon: a pale tube with its colour round it. `--tube` is that colour. See web/neon.js for the letter that fails. */
+:is(h2, #banner, #order, .order, #meter-note, .cards b, li b, #rotate b, .go) { font-family: var(--neon); font-weight: 400; }
+:is(h2, #banner) {
+  --tube: #ff2a3c;
+  color: color-mix(in srgb, var(--tube) 18%, #fff);
+  -webkit-text-stroke: .045em var(--tube);
+  paint-order: stroke fill;
+  text-shadow: 0 0 .06em var(--tube), 0 0 .3em color-mix(in srgb, var(--tube) 75%, transparent), 0 0 .8em color-mix(in srgb, var(--tube) 50%, transparent), 0 .04em .12em #000;
+  letter-spacing: .01em;
+  text-wrap: balance;
+}
+h2 { margin: 0; font-size: clamp(52px, 17vh, 132px); line-height: .95; }
+:is(h2, #banner) i { font-style: normal; }
+/* The failing letter: mostly lit, and dark glass for a moment. Steady when flashing is reduced. */
+body:not(:has(#calm:checked)) :is(h2, #banner) i { animation: failing 3.7s steps(1) infinite; }
+@keyframes failing {
+  0%, 52%, 58%, 90% { color: inherit; -webkit-text-stroke-color: var(--tube); text-shadow: inherit; }
+  50%, 55%, 84%, 100% { color: #3a2022; -webkit-text-stroke-color: color-mix(in srgb, var(--tube) 30%, #1a0a0c); text-shadow: none; }
+}
+
+/* The menus lie over the live roof. */
 #menu, #paused, #upgrade {
-  --wall: max(58vw, 500px);
-  --torn: polygon(
-    0 0, calc(var(--wall) + 6vw) 0, calc(var(--wall) + 6vw) 9%, calc(var(--wall) + 12vw) 9%, calc(var(--wall) + 12vw) 13%,
-    calc(var(--wall) + 2vw) 13%, calc(var(--wall) + 2vw) 31%, calc(var(--wall) + 15vw) 31%, calc(var(--wall) + 15vw) 33.5%,
-    calc(var(--wall) + 5vw) 33.5%, calc(var(--wall) + 5vw) 52%, var(--wall) 52%, var(--wall) 57%,
-    calc(var(--wall) + 9vw) 57%, calc(var(--wall) + 9vw) 71%, calc(var(--wall) + 19vw) 71%, calc(var(--wall) + 19vw) 73%,
-    calc(var(--wall) + 3vw) 73%, calc(var(--wall) + 3vw) 90%, calc(var(--wall) + 8vw) 90%, calc(var(--wall) + 8vw) 100%, 0 100%);
   position: fixed;
   inset: 0;
   display: grid;
   align-content: safe center;
   justify-items: start;
-  gap: 12px;
-  padding: var(--top) var(--side-r) var(--bottom) max(6vw, var(--side-l));
-  background: rgb(5 2 3 / .3);
+  gap: 14px;
+  padding: var(--top) var(--edge-r) var(--bottom) var(--edge-l);
+  background: linear-gradient(to right, rgb(5 2 3 / .9), rgb(5 2 3 / .6));
   overflow-y: auto;
 }
-:is(#menu, #paused, #upgrade)::before, :is(#menu, #paused, #upgrade)::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  background: var(--dark);
-  clip-path: var(--torn);
-  pointer-events: none;
-}
-:is(#menu, #paused, #upgrade)::after { z-index: -2; background: var(--red); transform: translateX(1.1vw); }
-#paused, #upgrade { background: rgb(5 2 3 / .72); user-select: none; -webkit-user-select: none; }
-/* Wide enough to keep all three cards on black. */
-#upgrade { --wall: calc(max(6vw, var(--side-l)) + 960px); }
-
-h1, h2 {
-  position: relative;
-  margin: 0;
-  font: 800 clamp(60px, 24vh, 190px)/.82 var(--gothic);
-  letter-spacing: -.015em;
-  text-wrap: balance;
-}
-/* One slice of the words is knocked sideways, like the errors in the room. */
-:is(h1, h2, #banner)::after {
-  content: attr(data-text);
-  content: attr(data-text) / "";
-  position: absolute;
-  inset: 0;
-  color: var(--red);
-  background: var(--dark);
-  clip-path: inset(46% -8% 34% -8%);
-  transform: translateX(.07em);
-}
-@keyframes tear {
-  0%, 91%, 100% { transform: translateX(.07em); }
-  92% { transform: translateX(-.16em); }
-  94% { transform: translateX(.24em); }
-  96% { transform: translateX(-.05em); }
-}
-@keyframes tear-in {
-  0% { transform: translateX(.3em); }
-  6% { transform: translateX(-.16em); }
-  12%, 100% { transform: translateX(.07em); }
-}
-@keyframes shards {
-  0%, 91%, 100% { transform: translateX(1.1vw); }
-  92% { transform: translateX(3.4vw); }
-  94% { transform: translateX(.3vw); }
-  96% { transform: translateX(2vw); }
-}
-/* The tear slips every few seconds, unless flashing and shake are reduced. */
-body:not(:has(#calm:checked)) :is(h1, h2)::after { animation: tear 6s steps(1) infinite; }
-body:not(:has(#calm:checked)) #banner.show::after { animation: tear-in 1.5s steps(1); }
-body:not(:has(#calm:checked)) :is(#menu, #paused, #upgrade)::after { animation: shards 6s steps(1) infinite; }
+#paused, #upgrade { user-select: none; -webkit-user-select: none; }
 
 #menu p { max-width: 460px; margin: 10px 0 0; font-size: 17px; color: #f3dcdd; }
-:is(#menu, #upgrade) .order { max-width: none; font: 800 clamp(24px, 6vh, 34px)/1 var(--gothic); color: #ffc9ae; }
-#end-card h2 { color: var(--red); }
-#end-card h2::after { color: #fff; }
+:is(#menu, #upgrade) .order { max-width: none; margin: 6px 0 0; font-size: clamp(20px, 5vh, 28px); line-height: 1.15; color: #ffd9c6; text-shadow: 0 0 14px rgb(255 150 90 / .55); }
 .go {
   position: relative;
   isolation: isolate;
   margin-top: 16px;
-  min-width: 230px;
-  min-height: 56px;
-  padding: 0 52px 0 24px;
+  min-width: 250px;
+  min-height: 62px;
+  padding: 0 28px;
   border: 0;
+  border-radius: 14px;
   background: none;
-  color: #180003;
-  font: 900 28px/1 var(--loud);
-  text-align: left;
+  color: #ffb3b9;
+  font-size: 29px;
+  line-height: 1;
+  text-align: center;
+  text-shadow: 0 0 14px rgb(255 30 50 / .9);
 }
-/* The slab is its own layer, so its torn end does not cut off the focus ring. */
-.go::before {
+/* A tube bent round the button, on its own layer so the focus ring stays clear of it. */
+.go::before, .cards button::before {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: var(--red);
-  clip-path: polygon(0 0, 91% 0, 91% 20%, 97% 20%, 97% 36%, 88% 36%, 88% 58%, 100% 58%, 100% 68%, 93% 68%, 93% 100%, 0 100%);
-  transform-origin: left;
-  transition: transform 100ms ease-out;
+  border: 3px solid #ff3348;
+  border-radius: 14px;
+  background: rgb(40 2 8 / .6);
+  box-shadow: 0 0 22px rgb(255 30 50 / .55), inset 0 0 18px rgb(255 30 50 / .3);
+  transition: background-color 120ms;
 }
-.start { display: flex; }
-.go:active::before { transform: scaleX(.95); background: #fff; }
-.go:disabled { color: #d9b3b6; cursor: default; }
-.go:disabled::before { background: #4a2024; transform: none; }
-ul { display: grid; gap: 2px; margin: 18px 0 0; padding: 0; list-style: none; font-size: 15px; color: #e6d3d4; }
-li { display: grid; grid-template-columns: 82px 1fr; align-items: baseline; }
-li b { font: 800 24px/1 var(--gothic); color: var(--c); }
+.go:active, .cards button:not(:disabled):active { transform: scale(.97); }
+.go:active::before, .cards button:not(:disabled):active::before { background: rgb(215 20 42 / .75); }
+.go:disabled { color: #a06068; text-shadow: none; cursor: default; }
+.go:disabled::before, .cards button:disabled::before { background: rgb(20 4 7 / .6); border-color: #5a2028; box-shadow: none; }
+@media (hover: hover) and (pointer: fine) {
+  .go:not(:disabled, :active):hover::before, .cards button:not(:disabled, :active):hover::before { background: rgb(140 8 24 / .65); }
+}
+
+/* The title screen: the sign is in the game's own picture, and the menu is one strip under it. */
+#menu:has(#title-card:not([hidden])) {
+  padding: 0;
+  overflow: hidden;
+  background: linear-gradient(to top, rgb(5 2 3 / .94) 8%, rgb(5 2 3 / .72) 22%, transparent 42%);
+}
+#title-card { position: absolute; inset: auto var(--edge-r) calc(var(--edge-b) + 52px) var(--edge-l); display: grid; grid-template-columns: auto 1fr; align-items: end; gap: 0 5vw; }
+h1 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+#title-card .go { margin: 0; }
+ul { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 28px; margin: 0; padding: 0; list-style: none; font-size: 15px; line-height: 1.35; color: #f3dcdd; }
+li b { display: block; margin-bottom: 4px; font-size: 25px; line-height: 1; color: var(--c); text-shadow: 0 0 12px color-mix(in srgb, var(--c) 60%, transparent); }
+#title-card:not([hidden]) ~ #settings { position: absolute; left: var(--edge-l); bottom: calc(var(--edge-b) - 8px); }
+#menu #keys { max-width: none; margin: 0; font-size: 14px; color: #c9b0b2; }
+#title-card:not([hidden]) ~ #keys { position: absolute; right: var(--edge-r); bottom: calc(var(--edge-b) + 4px); }
+
 dl { display: flex; gap: 32px; margin: 18px 0 0; font-variant-numeric: tabular-nums; }
 dt { font-size: 13px; line-height: 1.2; color: #ffb9bd; }
 dd { margin: 0; font: 900 44px/1.05 var(--loud); }
 #settings { display: flex; flex-wrap: wrap; gap: 0 26px; }
 #settings label { display: flex; align-items: center; gap: 10px; min-height: 44px; color: #e6d3d4; cursor: pointer; user-select: none; -webkit-user-select: none; }
+/* A small tube, lit when it is on. */
 #settings input {
   appearance: none;
   -webkit-appearance: none;
@@ -314,74 +299,56 @@ dd { margin: 0; font: 900 44px/1.05 var(--loud); }
   width: 22px;
   height: 22px;
   margin: 0;
-  background: #2a0d12;
-  box-shadow: inset 0 0 0 2px #a34851;
+  border: 2px solid #8d3c45;
+  border-radius: 6px;
+  background: rgb(20 4 7 / .6);
   cursor: inherit;
 }
-#settings input:checked { background: var(--red); box-shadow: none; }
-#settings input:checked::before { content: ""; margin: 4px; background: #180003; clip-path: polygon(0 52%, 16% 34%, 38% 58%, 84% 8%, 100% 24%, 38% 92%); }
-#menu #keys { max-width: none; margin: 0; font-size: 14px; color: #bfa6a8; }
+#settings input:checked { border-color: #ff3348; box-shadow: 0 0 10px rgb(255 30 50 / .6); }
+#settings input:checked::before { content: ""; margin: 2px; background: #ffc4c8; clip-path: polygon(0 52%, 16% 34%, 38% 58%, 84% 8%, 100% 24%, 38% 92%); }
 @media (pointer: coarse) { #keys { display: none; } }
-@media (hover: hover) and (pointer: fine) {
-  .go:not(:disabled):hover::before { background: #ff5563; }
-  .go:not(:disabled):active::before { background: #fff; }
-}
 /* No stick where there is no touch screen at all. */
 @media not all and (any-pointer: coarse) {
   #stick-zone { display: none; }
 }
 
 #upgrade p { margin: 0; font-size: 17px; color: #f3dcdd; }
-#upgrade h2 { font-size: clamp(44px, 18vh, 130px); }
-.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; width: 100%; max-width: 920px; margin-top: 6px; }
+#upgrade h2 { --tube: #ff9a5c; font-size: clamp(40px, 14vh, 104px); }
+#paused h2 { --tube: #ff9a5c; }
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; width: 100%; max-width: 920px; margin-top: 8px; }
 .cards button {
   position: relative;
+  isolation: isolate;
   display: grid;
   align-content: end;
   gap: 8px;
-  min-height: clamp(144px, 40vh, 300px);
-  padding: 24px 16px 14px;
+  min-height: clamp(128px, 36vh, 270px);
+  padding: 20px 18px 16px;
   border: 0;
-  border-radius: 0;
-  background: #22090e;
+  border-radius: 14px;
+  background: none;
   text-align: left;
-  transition: transform 100ms ease-out, background-color 100ms;
+  transition: transform 100ms ease-out;
 }
-/* A torn strip of the wall along the top of each card. */
-.cards button::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto;
-  height: 14px;
-  background: var(--red);
-  clip-path: polygon(0 0, 100% 0, 100% 36%, 71% 36%, 71% 72%, 54% 72%, 54% 36%, 38% 36%, 38% 100%, 9% 100%, 9% 58%, 0 58%);
-}
-.cards button:nth-child(2)::before { transform: scaleX(-1); }
-.cards b { font: 800 clamp(28px, 9vh, 46px)/.9 var(--gothic); }
+.cards b { font-size: clamp(25px, 7.4vh, 38px); line-height: 1; color: #ffd0d3; text-shadow: 0 0 14px rgb(255 30 50 / .8); }
 .cards span { font-size: 15px; line-height: 1.35; color: #f3dcdd; white-space: pre-line; font-variant-numeric: tabular-nums; }
-.cards button:not(:disabled):active { transform: scale(.97); background: var(--red); color: #180003; }
-.cards button:not(:disabled):active span { color: inherit; }
-.cards button:disabled { opacity: .45; cursor: default; }
-@media (hover: hover) and (pointer: fine) { .cards button:not(:disabled):not(:active):hover { background: #45121b; } }
-
-/* Tall screens stack the title, so it stays on the black. */
-@media (min-height: 500px) { #menu :is(h1, h2) { max-width: 3.3em; } }
+.cards button:disabled { opacity: .5; cursor: default; }
 
 /* Phones held sideways. */
 @media (max-height: 420px) {
-  #menu { gap: 4px; }
-  #upgrade { gap: 8px; }
-  h1, h2 { font-size: clamp(56px, 22vh, 84px); }
-  #upgrade h2 { font-size: clamp(40px, 16vh, 60px); }
-  #menu p { margin-top: 6px; font-size: 15px; line-height: 1.3; }
-  .go { min-height: 48px; margin-top: 10px; font-size: 25px; }
-  ul { gap: 0; margin-top: 10px; font-size: 14px; line-height: 1.3; }
+  #menu, #paused { gap: 6px; }
+  #upgrade { gap: 6px; }
+  h2 { font-size: clamp(46px, 17vh, 66px); }
+  #upgrade h2 { font-size: clamp(36px, 13vh, 50px); }
+  #menu p { margin-top: 4px; font-size: 15px; line-height: 1.3; }
+  .go { min-width: 200px; min-height: 52px; margin-top: 10px; font-size: 25px; }
+  #title-card { bottom: calc(var(--edge-b) + 40px); }
+  ul { font-size: 13px; }
   li b { font-size: 20px; }
-  dl { margin-top: 12px; }
-  dd { font-size: 36px; }
+  dl { margin-top: 10px; }
+  dd { font-size: 34px; }
 }
-#rotate { position: fixed; inset: 0; display: none; place-content: center; padding: 24px; text-align: center; font: 800 52px/.9 var(--gothic); text-wrap: balance; background: var(--dark); }
-#rotate b { font-weight: inherit; }
+#rotate { position: fixed; inset: 0; display: none; place-content: center; padding: 24px; text-align: center; font-size: 44px; line-height: 1.05; color: #ffb3b9; text-shadow: 0 0 16px rgb(255 30 50 / .9); text-wrap: balance; background: var(--dark); }
 @media (orientation: portrait) and (pointer: coarse) { #rotate { display: grid; } }
 
 body:not([data-phase=play]) :is(#rage, #notes, #hud, #pad, #stick-zone, #banner) { display: none; }
