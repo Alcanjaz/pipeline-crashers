@@ -235,7 +235,7 @@ Shake is 1.4× at 20 hits, 1.8× at 40, 3× at 100 and 5× at 200. "Reduce flash
 - Dripping red light: on `corruption × 0.3 × 1.85` of the columns.
 - Removed: enemies tearing sideways, and `pulse` from hits and Looker's blink.
 
-### Shotgun (`step_shoot` and `shot_blast` in `src/sim.blood`, `shot` in `web/sounds.js`)
+### Shotgun (`step_shoot` and `shot_blast` in `src/sim.blood`, `shot` in `music/score/effect_list.blood`)
 
 - Damage, reach and spread are unchanged.
 - Force on errors: 22.5 (before 10). Lift: 6.1 (before 3).
@@ -267,7 +267,7 @@ Settled by the owner on 2026-12-24: every hero's moves throw terminal symbols li
 - Lines of text are laid out so they read left to right, or top to bottom, whichever way the hero faces.
 - Most symbols start 0.5 closer to the camera, so the errors they hit don't hide them. They keep appearing during the freeze on impact.
 - In the intro they are 0.7× the size. Its title shot and breach also play the new landing sound.
-- Sounds share the shotgun's `stick` in `web/sounds.js`: a clean hit whose first moment repeats 22 times a second, with chirps between. The shotgun's own sound is unchanged.
+- Sounds share `corrupt` in `music/score/effects.blood` with the shotgun: a clean hit whose first moment repeats 22 times a second, with chirps between.
 - The busiest frame, with every symbol in use, Looker mid-blast and a shield on 24 errors, is 4372 of 5000 instances.
 
 ## Together with the look and the intro

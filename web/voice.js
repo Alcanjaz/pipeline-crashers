@@ -1,7 +1,8 @@
 // The robot general, who mumbles. No recordings: each line's letters
 // are turned into rough mouth shapes, so it keeps the rhythm of the words without quite saying them.
-import { RATE } from './sounds.js';
 
+/** Samples a second. */
+export const RATE = 32000;
 const TAU = Math.PI * 2;
 /** The general: deep and gruff. Pitch in Hz; `mumble` 0 is clear and 1 is all one vowel; `size` below 1 is a
  *  bigger chest; `ring` is how much of the voice is chopped into metal; `low` to `high` is what gets through. */

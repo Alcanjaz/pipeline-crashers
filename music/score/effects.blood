@@ -1,0 +1,162 @@
+/// Builds a sound effect from layers: physical models and instruments, each trimmed to the moment it
+/// speaks, tuned, filtered and set against the others. Then the whole is made exactly as loud as asked.
+namespace sounds_examples.pipe_effects
+
+pub struct Layer {
+    /// A preset of the effects catalog, or an instrument when `midi` is set.
+    pub id: str
+    pub midi: f32 = 0.0
+    pub dur_s: f64 = 0.3
+    pub at_ms: f32 = 0.0
+    pub db: f32 = 0.0
+    /// Semitones up or down, by playing it faster or slower.
+    pub st: f32 = 0.0
+    pub hp: f32 = 20.0
+    pub lp: f32 = 20000.0
+    /// Full length before it dies away.
+    pub keep_ms: f32 = 300.0
+    pub size: f32 = 0.5
+    /// Keep only the climb to the loudest moment, `keep_ms` long.
+    pub rise: bool = false
+}
+
+/// How a sound sticks like a corrupted recording. Zero chirp leaves it whole.
+@derive(Copy)
+pub struct Stick { pub hz: f32 = 400.0, pub octaves: f32 = 2.0, pub climb: f32 = 0.0, pub chirp: f32 = 0.0, pub ring_s: f32 = 0.2, pub seed: u64 = 5 }
+
+pub struct Recipe {
+    pub layers: Vec<Layer>
+    pub len_s: f64
+    pub drive_db: f32 = 3.0
+    pub hall: f32 = 0.0
+    pub stick: Stick = Stick {}
+}
+
+priv fn rate() -> sounds.SampleRate { sounds.SampleRate.studio() }
+
+/// The loudest 50 ms, in dB.
+pub fn loudest(buf: sounds.AudioBuffer) -> f32 {
+    let w: u64 = 2400
+    let sum: f64 = 0.0
+    let top: f64 = 1.0e-12
+    for i in 0..buf.frames() {
+        let l = buf.samples[i * 2].to_f64()
+        let r = buf.samples[i * 2 + 1].to_f64()
+        sum += 0.5 * (l * l + r * r)
+        if i >= w {
+            let a = buf.samples[(i - w) * 2].to_f64()
+            let b = buf.samples[(i - w) * 2 + 1].to_f64()
+            sum -= 0.5 * (a * a + b * b)
+        }
+        if sum > top { top = sum }
+    }
+    0.5 * sounds.lin_to_db(top / w.to_f64())
+}
+
+/// The sound of one layer: trimmed, tuned, filtered, and with its loudest moment at -14 dB plus `db`.
+priv fn voice(l: Layer, seed: u64) -> sounds.AudioBuffer fails { sounds.SoundError } {
+    let raw = if l.midi > 0.0 {
+        let note: [sounds.SynthNote; 1] = [.{ at_s: 0.01, dur_s: l.dur_s, midi: l.midi, vel: 0.95 }]
+        sounds.render_instrument_notes(l.id, note[..], [], l.dur_s + 1.6, .{ rate: rate(), seed, grit: 0.8, bright: 0.7, dry: true })?
+    } else {
+        let .Some(b) = sounds.render_sfx_by_id(l.id, .{ vel: 0.95, size: l.size, seed }, rate()) else { fail sounds.SoundError { detail: "no effect '${l.id}'" } }
+        b
+    }
+    let speed = std.f64.exp2(l.st.to_f64() / 12.0)
+    let keep = (l.keep_ms * 48.0).to_u64()
+    let from = raw.onset_frame()
+    if l.rise {
+        let top: f32 = 0.0
+        for i in 0..raw.frames() { if raw.samples[i * 2].abs() > top { top = raw.samples[i * 2].abs(); from = i } }
+        let back = (keep.to_f64() * speed).to_u64()
+        from = if from > back { from - back } else { 0 }
+    } else if from > 24 { from -= 24 }
+    let n = if l.rise { keep } else { keep * 4 }
+    let out = sounds.AudioBuffer.silent(sounds.SR, n)
+    for i in 0..n {
+        let p = from.to_f64() + i.to_f64() * speed
+        let k = p.to_u64()
+        if k + 1 >= raw.frames() { break }
+        let f = (p - k.to_f64()).to_f32()
+        let g: f32 = if i < 24 { i.to_f32() / 24.0 } else if l.rise { std.num.min(1.0, (n - i).to_f32() / 240.0) } else if i < keep { 1.0 } else { std.f32.exp(-3.0 * (i - keep).to_f32() / keep.to_f32()) * std.num.min(1.0, (n - i).to_f32() / 480.0) }
+        for ch in 0..2 {
+            let a = raw.samples[k * 2 + ch]
+            out.samples[i * 2 + ch] = g * (a + f * (raw.samples[k * 2 + 2 + ch] - a))
+        }
+    }
+    if l.hp > 21.0 || l.lp < 19000.0 { out = sounds_examples.pipe_desk.through(move out, sounds_examples.pipe_desk.eq(.{ hp_hz: l.hp, lp_hz: l.lp })) }
+    sounds_examples.pipe_desk.gain(mut out, -14.0 + l.db - loudest(out))
+    out
+}
+
+/// Stuck beats play the first moment again, quieter each time, with square chirps between them.
+/// The beat is the one the symbols jump at on screen. The weight underneath stays whole.
+priv fn corrupt(buf: sounds.AudioBuffer, s: Stick) -> sounds.AudioBuffer {
+    let n = buf.frames()
+    let beat: u64 = 48000 / 22
+    let out = sounds.AudioBuffer.silent(sounds.SR, n)
+    let rng = s.seed
+    let hz: f32 = 0.0
+    let stuck = false
+    let sings = false
+    let phase: f32 = 0.0
+    let held: [f32; 2] = [0.0, 0.0]
+    for i in 0..n {
+        let b = i / beat
+        let into = i % beat
+        let t = i.to_f32() / 48000.0
+        if into == 0 {
+            stuck = if b < 6 { b % 3 != 0 } else { sounds.rng_u01(mut rng) > 0.4 }
+            sings = b > 0 && sounds.rng_u01(mut rng) > 0.28
+            hz = s.hz * std.f32.exp2(s.octaves * sounds.rng_u01(mut rng) + s.climb * b.to_f32())
+        }
+        phase += hz * (if into * 2 < beat { 1.0 } else { 1.5 }) / 48000.0
+        phase -= std.f32.floor(phase)
+        let sq: f32 = if phase < 0.5 { 1.0 } else { -1.0 }
+        let beep = if sings { sq * s.chirp * 0.3 * std.f32.exp(-t / s.ring_s) } else { 0.0 }
+        let edge = std.num.min(1.0, std.num.min(into.to_f32() / 36.0, (beat - into).to_f32() / 36.0))
+        let step = 1 + std.num.min(7u64, b)
+        for ch in 0..2 {
+            let whole = buf.samples[i * 2 + ch]
+            let again = if stuck { buf.samples[into * 2 + ch] * std.f32.exp(-t / 0.3) * edge } else { whole }
+            if i % step == 0 { held[ch] = again + beep }
+            out.samples[i * 2 + ch] = 0.45 * whole + 0.8 * held[ch]
+        }
+    }
+    out
+}
+
+/// Renders a recipe with its loudest 50 ms at `to_db`.
+pub fn bake(r: Recipe, to_db: f32, seed: u64) -> sounds.AudioBuffer fails { sounds.SoundError } {
+    let n = rate().frames(r.len_s)
+    let mix = sounds.AudioBuffer.silent(sounds.SR, n)
+    for i in 0..r.layers.len() {
+        let v = voice(r.layers[i], seed + i)?
+        let at = (r.layers[i].at_ms * 48.0).to_u64()
+        for k in 0..v.frames() {
+            if at + k >= n { break }
+            mix.samples[(at + k) * 2] += v.samples[k * 2]
+            mix.samples[(at + k) * 2 + 1] += v.samples[k * 2 + 1]
+        }
+    }
+    if r.stick.chirp > 0.0 { mix = corrupt(mix, r.stick) }
+    let fx = sounds.ChainSpec.new()
+    fx.then(.Drive(.{ kind: .Tube, drive_db: r.drive_db, tone_hz: 14000.0 }))
+    if r.hall > 0.0 { sounds_examples.pipe_desk.hall(mut fx, r.hall, 1.6) }
+    mix = sounds_examples.pipe_desk.through(move mix, fx)
+    // Loud but never past full scale: the clip rounds what sticks out, so the level is set twice.
+    for _ in 0..3 {
+        sounds_examples.pipe_desk.gain(mut mix, to_db - loudest(mix))
+        for i in 0..mix.samples.len() {
+            let x = mix.samples[i]
+            if x.abs() > 0.7 { mix.samples[i] = (if x > 0.0 { 1.0 } else { -1.0 }) * (0.7 + 0.25 * std.f32.tanh((x.abs() - 0.7) / 0.25)) }
+        }
+    }
+    let fade = std.num.min(n / 4, 2400u64)
+    for i in 0..n {
+        let g = std.num.min(1.0, std.num.min((i + 1).to_f32() / 16.0, (n - i).to_f32() / fade.to_f32()))
+        mix.samples[i * 2] *= g
+        mix.samples[i * 2 + 1] *= g
+    }
+    mix
+}
