@@ -537,6 +537,10 @@ What does a cyberpunk menu look like, instead of the gothic one? And which intro
 - It plays on the first Start run on each device, also for players who saw the first intro. Any tap, any key or Skip ends it, and "Watch intro" on the title screen plays it again.
 - "Reduce flashing and shake" keeps every camera still, without slow motion or flickering letters.
 
+## The link preview (`web/preview.jpg`)
+
+Filmed in the game at twice the size, without the menus. Camera at (-2.6, 0.3, -1.0) towards (-23, 5.2, -1.0), field of view 0.60. Lin at (-12.9, 3.0), Looker at (-16.6, -0.9) and Enforce at (-16.8, -6.6), facing the camera. The two tall heroes stand far back so they don't hide letters. After changing the picture, raise the `?v=` in `web/index.html`, because chat apps keep the old one.
+
 ## The controls in the first wave (`web/lessons.js`)
 
 - One line at a time: run, attack, dash, then swap after 5 seconds of fighting. Each goes away when the player does it, and someone who already knows a move never reads its line. The button it is about lights up on the beat.
@@ -546,4 +550,3 @@ What does a cyberpunk menu look like, instead of the gothic one? And which intro
 ## Left
 
 - Not tried on a real phone.
-- `web/preview.jpg`, the picture shown with links to the game, still has the gothic title.
