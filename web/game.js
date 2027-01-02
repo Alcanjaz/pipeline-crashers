@@ -5,6 +5,7 @@ import { createAudio } from './audio.js';
 import { createBars } from './bars.js';
 import { createGeneral, clearedLine, LOST_LINE } from './general.js';
 import { createEdges } from './edges.js';
+import { createMenus } from './menus.js';
 
 const MAX_INSTANCES = 5000;
 const INSTANCE_FLOATS = 16;
@@ -80,6 +81,9 @@ async function loadGame() {
       const v = floats(noteAt, count * NOTE_FLOATS);
       return Array.from({ length: count }, (_, i) => v.slice(i * NOTE_FLOATS, (i + 1) * NOTE_FLOATS));
     },
+    /** Aims the camera from here until the next run. `sign` puts up the neon title. */
+    shot: (eye, focus, fov, sign) => wasm.pc_shot(app, ...eye, ...focus, fov, sign ? 1 : 0),
+    place: (hero, x, z, aim, drop) => wasm.pc_place(app, hero, x, z, aim, drop ? 1 : 0),
     nextWave: () => !!wasm.pc_next_wave(app),
     frame(dt, input, aspect, calm) {
       const count = wasm.pc_frame(app, dt, input.x, input.z, input.buttons, aspect, calm ? 1 : 0, instanceAt, instanceFloats, rangeAt, MODELS * 2, cameraAt, CAMERA_FLOATS);
@@ -199,6 +203,8 @@ function fit() {
 }
 new ResizeObserver(fit).observe(canvas);
 fit();
+const menus = createMenus(game);
+document.fonts.load('40px "Nova Square"').then(() => renderer.setTitle());
 
 const audio = createAudio();
 const bars = createBars();
@@ -419,14 +425,16 @@ function tick(now) {
   time += Math.min(ms, 50) / 1000;
   const began = performance.now();
   const playing = body.dataset.phase === 'play';
+  menus.frame(Math.min(ms, 50) / 1000, aspect, calm.checked);
   // A long stall slows the game down instead of skipping ahead.
   const frame = game.frame(Math.min(ms, 50) / 1000, playing && !moveOnAt ? input.read() : IDLE, aspect, calm.checked);
   const s = status = frame.status;
   bars.update(frame.bars, Math.min(ms, 50) / 1000);
+  renderer.edge = resting && !s.phase ? 0.35 : 1;
   renderer.setSign(...signFor(s, frame.camera[19]));
   renderer.render(frame.instances, frame.ranges, frame.camera, calm.checked, bars);
   const spots = frame.bars.slice(), view = frame.camera.slice();
-  audio.react(s.events, s.streak);
+  if (s.phase) audio.react(s.events, s.streak);
   const notes = game.notes();
   if (playing) {
     updateHud(s);

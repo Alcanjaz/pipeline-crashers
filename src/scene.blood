@@ -59,7 +59,7 @@ pub fn scaled(x: f32, y: f32, z: f32) -> math.Mat4 { math.Mat4.from_scale(math.V
 
 /// At a point, turned to face the camera.
 pub fn facing(g: pipe.sim.Game, x: f32, y: f32, z: f32) -> math.Mat4 {
-    let tilt = std.f32.atan2(g.feel.height - g.feel.aim_y, g.feel.back + g.feel.ahead)
+    let tilt = if g.shot.on { g.shot.tilt() } else { std.f32.atan2(g.feel.height - g.feel.aim_y, g.feel.back + g.feel.ahead) }
     at(x, y, z).mul(math.Mat4.from_rotation_y(g.cam.turn)).mul(math.Mat4.from_rotation_x(-tilt))
 }
 
@@ -80,7 +80,7 @@ pub fn Scene.build(mut s: Scene, g: pipe.sim.Game, dt: f32, aspect: f32, calm: b
     let f = g.feel
     let c = g.cam
     // Before a run the camera drifts round the start.
-    if g.phase is .Ready { c.turn += std.f32.sin(g.now * 0.2) * 0.25 }
+    if g.phase is .Ready && !g.shot.on { c.turn += std.f32.sin(g.now * 0.2) * 0.25 }
     let power = g.fx.shake * g.fx.shake * (if calm { 0.05 } else { 0.5 * std.f32.min(2.0, pipe.fx.combo_shake(g.streak)) })
     // A close camera needs less of it.
     let close = std.f32.min(1.0, f.back / 8.0)
@@ -89,19 +89,22 @@ pub fn Scene.build(mut s: Scene, g: pipe.sim.Game, dt: f32, aspect: f32, calm: b
     let (sx, sz) = c.to_map(std.f32.sin(g.now * 71.0) * power, 0.0)
     let sy = std.f32.sin(g.now * 83.0 + 2.0) * power
     let roll = std.f32.sin(g.now * 57.0 + 1.0) * power * 0.04
-    let eye = c.eye(f).add(math.Vec3.new(sx + kick.x, sy, sz + kick.y))
-    let focus = c.focus(f).add(math.Vec3.new(sx * 0.5 + kick.x, sy * 0.5, sz * 0.5 + kick.y))
+    let shot = g.shot
+    let eye = (if shot.on { shot.eye } else { c.eye(f) }).add(math.Vec3.new(sx + kick.x, sy, sz + kick.y))
+    let focus = (if shot.on { shot.focus } else { c.focus(f) }).add(math.Vec3.new(sx * 0.5 + kick.x, sy * 0.5, sz * 0.5 + kick.y))
     let (rx, rz) = c.to_map(std.f32.sin(roll), 0.0)
     let view = math.Mat4.look_at_rh(eye, focus, math.Vec3.new(rx, std.f32.cos(roll), rz))
-    let clip = math.Mat4.perspective_rh_no(f.fov * (1.0 + f.widen * c.widen), aspect, 0.4, 140.0).mul(view)
+    let fov = if shot.on { shot.fov } else { f.fov * (1.0 + f.widen * c.widen) }
+    let clip = math.Mat4.perspective_rh_no(fov, aspect, 0.4, 140.0).mul(view)
     s.set_camera(g, clip, eye, calm, s.breach_lamp(g, dt, calm))
     s.eye_x = eye.x
     s.eye_z = eye.z
     let (ax, az) = c.to_map(0.0, -1.0)
     s.ahead_x = ax
     s.ahead_z = az
-    s.wide = std.f32.tan(f.fov * (1.0 + f.widen * c.widen) * 0.5) * aspect
+    s.wide = std.f32.tan(fov * 0.5) * aspect
     s.put_arena(g, calm)
+    if shot.on && shot.sign >= 0.0 { s.put_title(g, calm) }
     s.put_names(g)
     s.put_data(g)
     s.put_hero(g, dt)

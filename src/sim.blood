@@ -141,6 +141,7 @@ pub struct Player {
 pub struct Game {
     /// The map in play, its numbers and its camera.
     map: pipe.map.Map, feel: pipe.feel.Feel, cam: pipe.cam.Cam, calm: bool = false
+    shot: pipe.cam.Shot = pipe.cam.Shot {}
     /// Seconds left of slow motion, the breach in use and how many errors it still sends.
     slow: f32 = 0.0, mouth: u64 = 0, pack: u32 = 0
     phase: Phase = .Ready
@@ -215,8 +216,15 @@ priv fn Game.to_start(mut g: Game) {
     g.cam = pipe.cam.Cam { x: g.player.x, z: g.player.z }
 }
 
+/// Puts a hero on their mark for a [[pipe.cam.Shot]], dropping in from above if `drop`.
+pub fn Game.place(mut g: Game, hero: Hero, x: f32, z: f32, aim: f32, drop: bool) {
+    g.player = Player { hero, x, z, aim, y: if drop { 3.0 } else { 0.0 } }
+    if drop { g.begin(.Drop) }
+}
+
 /// Starts a fresh run.
 pub fn Game.start(mut g: Game) {
+    g.shot = pipe.cam.Shot {}
     g.player = Player {}
     g.to_start()
     g.wave = 1
@@ -356,6 +364,12 @@ pub fn Game.tick(mut g: Game, frame: f32, input: Input) {
 
 /// the camera reacts to what just happened, then catches up.
 priv fn Game.follow(mut g: Game, stick_x: f32, dt: f32) {
+    if g.shot.on {
+        g.cam.turn = g.shot.turn()
+        if g.shot.sign >= 0.0 { g.shot.sign += dt }
+        g.map.settle(dt, g.shot.eye.x, g.shot.eye.z, g.player.x, g.player.z)
+        return
+    }
     let c = g.cam
     if g.events & (EVENT_FINISHER | EVENT_BIG_SMASH) != 0 { c.punch = 1.0 }
     if g.events & (EVENT_DASH | EVENT_BLINK | EVENT_JUMP) != 0 { c.widen = 1.0 }
@@ -379,6 +393,8 @@ priv fn Game.step(mut g: Game, dt: f32) {
     g.action_wish -= dt
     g.rapid_wish -= dt
     g.swap_wish -= dt
+    // On the title screen the hero can move, but there is nothing to fight.
+    if g.phase is .Ready && g.shot.on { g.step_player(dt) }
     if g.phase is .Playing {
         g.step_map(dt)
         g.clock = std.f32.max(0.0, g.clock - dt)
@@ -411,7 +427,7 @@ priv fn Game.finish(mut g: Game, phase: Phase) {
 
 priv fn Game.corruption_goal(g: Game) -> f32 {
     match g.phase {
-        .Ready => 0.55,
+        .Ready => if g.shot.on { 0.3 } else { 0.55 },
         .Cleared => 0.0,
         .TimedOut => 1.0,
         .Playing => {

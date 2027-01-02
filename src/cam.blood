@@ -11,6 +11,21 @@ pub struct Cam {
     punch: f32 = 0.0, widen: f32 = 0.0
 }
 
+/// A camera the page aims itself, for the title screen. While it is on, nothing else moves the camera.
+@derive(Copy)
+pub struct Shot {
+    on: bool = false
+    eye: math.Vec3 = math.Vec3.ZERO, focus: math.Vec3 = math.Vec3.ZERO
+    fov: f32 = 1.0
+    /// Seconds the neon title has been lit, or below zero when it is not there.
+    sign: f32 = -1.0
+}
+
+/// Which way it looks, as [[Cam.turn]].
+pub fn Shot.turn(s: Shot) -> f32 { std.f32.atan2(s.eye.x - s.focus.x, s.eye.z - s.focus.z) }
+/// How far down it looks, in radians.
+pub fn Shot.tilt(s: Shot) -> f32 { std.f32.atan2(s.eye.y - s.focus.y, std.f32.hypot(s.eye.x - s.focus.x, s.eye.z - s.focus.z)) }
+
 /// The stick as the player sees it, turned into a direction on the map.
 pub fn Cam.to_map(c: Cam, x: f32, z: f32) -> (f32, f32) {
     let (s, k) = std.f32.sin_cos(c.turn)

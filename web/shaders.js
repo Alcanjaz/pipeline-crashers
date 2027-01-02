@@ -249,7 +249,7 @@ void main() {
 export const screenFrag = HEAD + GLYPH + `
 in vec2 vAt;
 in vec4 vTint;
-uniform sampler2D uImage, uSigns;
+uniform sampler2D uImage, uSigns, uTitle;
 out vec4 color;
 void main() {
   vec2 at = vAt * 0.5 + 0.5;
@@ -264,6 +264,15 @@ void main() {
   if (id < -0.5) { color = vec4(texture(uImage, at).rgb * vTint.rgb * 1.1, 1.0); return; }
   // Signs 1 to 4 are wide, 5 to 8 are tall. See web/looks.js.
   at.y = 1.0 - at.y;
+  if (id > 15.0) {
+    // A letter of the neon title: a tube cut out of the air, white-hot along its middle.
+    float n = floor(id - 18.5);
+    vec2 tube = texture(uTitle, (vec2(mod(n, 4.0), floor(n / 4.0)) + clamp(at, 0.01, 0.99)) / vec2(4.0, 2.0)).rg;
+    if (tube.r < 0.35) discard;
+    float top = max(vTint.r, max(vTint.g, vTint.b));
+    color = vec4(mix(vTint.rgb * tube.r, vec3(top) * 1.3, tube.g * 0.55), 1.0);
+    return;
+  }
   vec2 spot = id < 3.5 ? vec2(at.x * 0.5, (id + at.y) * 0.25) : vec2(0.5 + (id - 4.0 + at.x) * 0.125, at.y);
   color = vec4(texture(uSigns, spot).rgb * vTint.rgb * 1.15, 1.0);
 }`;
