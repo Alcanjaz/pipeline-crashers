@@ -1,6 +1,6 @@
 # Pipe Crashers
 
-![Looker with a glowing staff, Lin and Enforce side by side in the rain, above the title Pipe Crashers](web/preview.jpg)
+![Lin, Looker and Enforce in the rain on a roof, under a neon sign that says Pipe Crashers](web/preview.jpg)
 
 A 3D hack and slash for the browser, set inside a CI pipeline that is losing.
 
@@ -99,6 +99,9 @@ There are no model files: Blood builds them from simple shapes. The music and th
 | `src/scene.blood` | Turns the game into one frame to draw |
 | `src/browser.blood` | The functions the page calls |
 | `web/game.js` | Loads the game, runs the loop and updates the menus and display |
+| `web/intro.js`, `web/intro.css` | The intro, one shot after the other |
+| `web/lessons.js` | The prompts that teach the controls in the first wave |
+| `web/title.js`, `web/neon.js` | The camera behind the title screen, and the neon letters |
 | `web/render.js`, `web/shaders.js` | WebGL2 drawing |
 | `web/looks.js` | Light, colours and the terminal characters |
 | `web/bars.js`, `web/edges.js` | Health bars, and arrows to errors out of view |
@@ -131,7 +134,7 @@ This publishes `web/` as static files on Cloudflare, using the address in `wrang
 
 ## Credits
 
-The title font is Grenze Gotisch, under the [SIL Open Font License](web/fonts/OFL.txt).
+The title font is Nova Square, under the [SIL Open Font License](web/fonts/OFL.txt).
 
 The game's music and sound effects are made with [blood-sound](https://github.com/anomalyco/blood-sound), under the MIT License. It contains no recordings, but some of its instruments were measured from open ones, [all listed here](https://github.com/anomalyco/blood-sound/blob/08252eeba300ee7f28e071becc84c41cd6fcee59/THIRD-PARTY-NOTICES.md). The ones in this game that ask for credit:
 

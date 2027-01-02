@@ -68,3 +68,33 @@ export function paintSigns() {
   });
   return c;
 }
+
+/** The letters of the neon title: the whole tube in red, and its hot middle in green. */
+export function paintTitle() {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, 1024, 512);
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineJoin = g.lineCap = 'round';
+  g.font = '240px "Nova Square", sans-serif';
+  [...'PIECRASH'].forEach((letter, i) => {
+    const x = i % 4 * 256 + 128, y = Math.floor(i / 4) * 256 + 136;
+    g.globalCompositeOperation = 'lighter';
+    g.fillStyle = g.strokeStyle = '#f00';
+    g.lineWidth = 3;
+    g.fillText(letter, x, y);
+    g.strokeText(letter, x, y);
+    g.fillStyle = '#0f0';
+    g.fillText(letter, x, y);
+    // Takes the edges off the green, so only the middle of the tube is left.
+    g.globalCompositeOperation = 'multiply';
+    g.strokeStyle = '#f00';
+    g.lineWidth = 13;
+    g.strokeText(letter, x, y);
+  });
+  return c;
+}

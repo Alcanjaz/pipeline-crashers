@@ -2,7 +2,7 @@
 // list of instances, and each model is a single instanced draw call.
 import * as glsl from './shaders.js';
 import { createBarLayer } from './bars.js';
-import { LOOK as look, paintGlyphs, paintSigns } from './looks.js';
+import { LOOK as look, paintGlyphs, paintSigns, paintTitle } from './looks.js';
 
 const VERTEX_FLOATS = 10;
 const INSTANCE_FLOATS = 16;
@@ -121,6 +121,19 @@ export function createRenderer(canvas, models) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
+  const titleSign = gl.createTexture();
+  /** Needs the title's font, so it is painted once that has loaded. */
+  function setTitle() {
+    gl.activeTexture(gl.TEXTURE6);
+    gl.bindTexture(gl.TEXTURE_2D, titleSign);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, paintTitle());
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    // Anything bound while resizing would take the title's place.
+    gl.activeTexture(gl.TEXTURE0);
+  }
+  setTitle();
+
   let size = null;
   const target = (w, h) => {
     const tex = gl.createTexture();
@@ -168,6 +181,8 @@ export function createRenderer(canvas, models) {
   }
 
   let ranges = null;
+  // How strong the light on the heroes' edges is. Full strength is for seeing them from far away.
+  let edge = 1;
   let calls = 0;
   function draw(first, last = first) {
     for (let m = first; m <= last; m++) {
@@ -218,7 +233,7 @@ export function createRenderer(canvas, models) {
     // Nearest things first, so hidden floor and wall pixels are never shaded.
     gl.uniform1f(at.uRim, 1);
     gl.uniform1f(at.uChunk, 0);
-    gl.uniform3f(at.uEdge, ...[24, 25, 26].map(i => 0.35 + cam[i] * look.heroEdge));
+    gl.uniform3f(at.uEdge, ...[24, 25, 26].map(i => (0.35 + cam[i] * look.heroEdge) * edge));
     draw(LIN_BODY, LOOKER_GEM);
     draw(LIN_LEG, HALO);
     gl.uniform1f(at.uRim, 0);
@@ -246,6 +261,7 @@ export function createRenderer(canvas, models) {
     gl.uniform1i(screen.at.uImage, 0);
     gl.uniform1i(screen.at.uSigns, 4);
     gl.uniform1i(screen.at.uGlyphs, 5);
+    gl.uniform1i(screen.at.uTitle, 6);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, signTexture);
     draw(SCREEN);
@@ -399,5 +415,5 @@ export function createRenderer(canvas, models) {
     calls++;
   }
 
-  return { gl, format, resize, render, setSign, get calls() { return calls; } };
+  return { gl, format, resize, render, setSign, setTitle, set edge(k) { edge = k; }, get calls() { return calls; } };
 }

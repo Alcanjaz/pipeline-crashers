@@ -422,3 +422,24 @@ test "standing still and holding attack does not get far" {
         assert sum <= 6 * 4
     }
 }
+
+test "on the intro's stage the clock stands, no wave comes, and the next run starts clean" {
+    let g = pipe.sim.Game.new(7)
+    g.start()
+    g.set_stage()
+    g.stage.cast.push(pipe.sim.Player { hero: .Enforce, x: 2.0, z: 2.0 })
+    let clock = g.clock
+    for _ in 0..60u32 { g.send(.Mite, math.Vec3.new(9.0, 0.0, 9.0), math.Vec3.new(0.0, 0.0, 0.0)) }
+    assert g.foes.len() == pipe.sim.STAGE_FOES
+    hold(mut g, pipe.sim.Input {}, 3.0)
+    assert g.clock == clock
+    assert g.foes.len() == pipe.sim.STAGE_FOES
+    // They close in, but only strike when the scene asks for it.
+    assert g.hits_taken == 0
+    // An empty stage is not a cleared wave.
+    g.set_stage()
+    hold(mut g, pipe.sim.Input {}, 1.0)
+    assert g.phase is .Playing
+    g.start()
+    assert !g.stage.on && g.stage.cast.len() == 0 && g.foes.len() == 0
+}

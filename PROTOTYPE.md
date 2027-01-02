@@ -8,7 +8,7 @@ How good can the game look with all its art made in Blood, while still running i
 
 Settled by the owner on 2027-01-01, after playing it. The heroes and errors stay chunky toys, rebuilt with more detail and brought to life with animation. A realistic look was built and dropped: it cost more, heated the owner's phone, and did not make the game more immersive.
 
-The world is unchanged: a rooftop in the rain over a black and dark red city. The heroes wear black armour, and only their eyes and weapons glow. Everything that glitches is made of terminal symbols, and the scene tells the story of the last runner. The gothic titles stay.
+The world is unchanged: a rooftop in the rain over a black and dark red city. The heroes wear black armour, and only their eyes and weapons glow. Everything that glitches is made of terminal symbols, and the scene tells the story of the last runner. The gothic titles stayed until the neon menu, below.
 
 How the owner got there:
 
@@ -112,9 +112,9 @@ Light, in linear colour:
 - The toys have not been tried on a real phone for a long run. The owner's phone heated up with the realistic look, not checked since.
 - Some intro close-ups, such as "Slash the bugs", cut off the heroes' heads.
 
-# Prototype: the intro
+# Prototype: the first intro
 
-Removed on 2027-01-02, together with the old room it was filmed in. A new intro is planned. The last commit with its code is `290b44c` (`web/intro.js`, `web/intro.css` and the `pc_stage_*` functions in `src/browser.blood`).
+Removed on 2027-01-02, together with the old room it was filmed in. "The neon menu and the new intro", at the end of this file, replaces it. The last commit with its code is `290b44c` (`web/intro.js`, `web/intro.css` and the `pc_stage_*` functions in `src/browser.blood`).
 
 ## Question
 
@@ -498,4 +498,55 @@ The runs differ because the graphics chip changes its speed, so only read these 
 ## Left for the final build
 
 - The owner says it works. Whether a phone stays cool over several full rounds was asked but not answered.
-- There is no intro, so nothing teaches the controls before the first wave. The title screen lists the keys on a computer.
+
+# The neon menu and the new intro
+
+## Questions
+
+What does a cyberpunk menu look like, instead of the gothic one? And which intro fits "Last Runner", the new music?
+
+## Answers
+
+**Menu.** The title is a neon sign on the roof, drawn by the game, with the last runner looking up at it. Three looks were built (`94c3d33`, `?variant=a|b|c`) and the owner picked the sign and wants it everywhere, so every heading, button, banner and line of the general is a neon tube too. One letter in each is failing.
+
+**Intro.** 29 seconds, filmed live on the roof. The story leads, and the controls moved to the first wave, because teaching them was what made the first intro slow. The cuts follow the music:
+
+| Bar | Seconds | Music | Picture | Words |
+|---|---|---|---|---|
+| 0 | 0.0 | Strings | Over the dead city, the sign is off | They stopped reading. Then they left. |
+| 2 | 3.4 | | The three dead runners, half a bar each | Three runners died waiting. |
+| 3.5 | 6.0 | | Black | One is left. |
+| 4 | 6.9 | Drums | Lin's eyes light up | **Runner 04** |
+| 5 | 8.6 | | A breach bursts, then the crowd runs over the camera | The slop never stops. |
+| 7 | 12.0 | | Lin alone in front of them, then dashes in | Hold the line. |
+| 8 | 13.7 | Horns and choir | Lin slashes, from the side and from the front | **Lin** |
+| 10 | 17.1 | | From above, Lin goes under | Nobody is coming. |
+| 11 | 18.9 | | Enforce lands on the pile in slow motion, then shoots | **Enforce** |
+| 13 | 22.3 | | Looker's ray crosses the whole picture | **Looker** |
+| 14 | 24.0 | | The three together | Not for them. For us. |
+| 16 | 27.4 | Blast of brass | The sign comes on above the three | Move out! (in wave 1) |
+| 17 | 29.1 | | Wave 1 | |
+
+## How it works
+
+- `SHOTS` in `web/intro.js` has every camera, mark and word. `src/` only has the stage: `Game.stage` stops the clock, the waves and the end of a run, and lets the page send in errors and place heroes (`pc_stage*`, `pc_shot`, `pc_sign`).
+- A bar is 240 / 140 seconds. The intro reads its time from the sound, so a slow phone drops pictures and never drifts from the music. Without sound it uses the clock. It waits at most 2.5 seconds for the music to load, in the dark.
+- `startScore` in `web/audio.js` restarts the music from its first bar and brings in the drums at bar 4 and the rest at bar 8. `endScore` hands it back to the fight.
+- Slow motion slows only the picture: Enforce's landing to 0.3, Looker's ray to 0.5.
+- Shots that need a certain width fit it on any screen (`wide`).
+- It plays on the first Start run on each device, also for players who saw the first intro. Any tap, any key or Skip ends it, and "Watch intro" on the title screen plays it again.
+- "Reduce flashing and shake" keeps every camera still, without slow motion or flickering letters.
+
+## The link preview (`web/preview.jpg`)
+
+Filmed in the game at twice the size, without the menus. Camera at (-2.6, 0.3, -1.0) towards (-23, 5.2, -1.0), field of view 0.60. Lin at (-12.9, 3.0), Looker at (-16.6, -0.9) and Enforce at (-16.8, -6.6), facing the camera. The two tall heroes stand far back so they don't hide letters. After changing the picture, raise the `?v=` in `web/index.html`, because chat apps keep the old one.
+
+## The controls in the first wave (`web/lessons.js`)
+
+- One line at a time: run, attack, dash, then swap after 5 seconds of fighting. Each goes away when the player does it, and someone who already knows a move never reads its line. The button it is about lights up on the beat.
+- The first hit says "Every hit costs 5 seconds", for 4 seconds.
+- Once all four are used, they never come back on that device.
+
+## Left
+
+- Not tried on a real phone.
