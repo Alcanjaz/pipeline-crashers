@@ -1,0 +1,197 @@
+/// "Last Runner": a film score with machines under it. 140 BPM in D minor, strings that never stop
+/// running, war drums, and a horn theme that climbs over a choir.
+namespace sounds_examples.pipe_last_runner
+
+priv const C: sounds_examples.pipe_desk.Clock = sounds_examples.pipe_desk.Clock { bpm: 140.0, bars: 24 }
+
+/// The chord of every two bars: bass note, then the three notes above it.
+priv const CHORDS: [[f32; 4]; 12] = [
+    [26.0, 62.0, 65.0, 69.0], [26.0, 62.0, 65.0, 69.0], [34.0, 62.0, 65.0, 70.0], [33.0, 61.0, 64.0, 69.0]
+    [26.0, 62.0, 65.0, 69.0], [34.0, 62.0, 65.0, 70.0], [29.0, 60.0, 65.0, 69.0], [36.0, 60.0, 64.0, 67.0]
+    [31.0, 62.0, 67.0, 70.0], [34.0, 62.0, 65.0, 70.0], [26.0, 62.0, 65.0, 69.0], [33.0, 61.0, 64.0, 69.0]
+]
+
+/// The accents the whole band leans on: 3 3 3 3 2 2.
+priv fn lean(s: u64) -> bool { s == 0 || s == 3 || s == 6 || s == 9 || s == 12 || s == 14 }
+
+pub fn track() -> sounds_examples.pipe_desk.Track fails { sounds.SoundError } {
+    let low = sounds_examples.pipe_desk.empty(C)
+    let mid = sounds_examples.pipe_desk.empty(C)
+    let high = sounds_examples.pipe_desk.empty(C)
+    let kick_at: Vec<f64> = []
+    for b in 0..25 { for s in [0.0f64, 6.0, 12.0] { kick_at.push(C.at(b, s)) } }
+
+    // ---- Calm: low strings holding, a heartbeat, one cello line.
+    let bed: Vec<sounds.SynthNote> = []
+    for i in 0..12 {
+        let k = CHORDS[i]
+        let root = if k[0] > 31.0 { k[0] } else { k[0] + 12.0 }
+        sounds_examples.pipe_desk.chord(C, mut bed, i * 2, 0.0, 32.0, [root, root + 7.0, k[1], k[2]], 0.60)
+    }
+    let strings = sounds_examples.pipe_desk.play(C, "chamber_strings", bed, sounds_examples.pipe_desk.studio(11, 140.0))?
+    let fx = sounds_examples.pipe_desk.eq(.{ hp_hz: 60.0, lp_hz: 7000.0 })
+    sounds_examples.pipe_desk.hall(mut fx, 0.35, 3.6)
+    strings = sounds_examples.pipe_desk.through(move strings, fx)
+    sounds_examples.pipe_desk.level(mut strings, -24.0)
+    sounds_examples.pipe_desk.add(mut low, strings)
+
+    let pulse: Vec<sounds.SynthNote> = []
+    for b in 0..24 { for s in 0..8 {
+        let root = CHORDS[b / 2][0]
+        pulse.push(.{ at_s: C.at(b, (s * 2).to_f64()), dur_s: C.steps(1.3), midi: root + 12.0, vel: if s % 4 == 0 { 0.8 } else { 0.55 } })
+    } }
+    let acid = sounds_examples.pipe_desk.play(C, "acid_mono_bass", pulse, sounds_examples.pipe_desk.studio(12, 140.0))?
+    fx = sounds_examples.pipe_desk.eq(.{ hp_hz: 80.0, lp_hz: 1800.0 })
+    sounds_examples.pipe_desk.hall(mut fx, 0.12, 2.0)
+    acid = sounds_examples.pipe_desk.through(move acid, fx)
+    sounds_examples.pipe_desk.level(mut acid, -25.0)
+    sounds_examples.pipe_desk.add(mut low, acid)
+
+    let heart: Vec<sounds.SynthNote> = []
+    for b in 0..12 {
+        heart.push(.{ at_s: C.at(b * 2, 0.0), dur_s: 0.7, midi: 26.0, vel: 0.8 })
+        heart.push(.{ at_s: C.at(b * 2, 6.0), dur_s: 0.4, midi: 26.0, vel: 0.5 })
+    }
+    let h = sounds_examples.pipe_desk.play(C, "cinema_boom", heart, sounds_examples.pipe_desk.studio(13, 140.0))?
+    sounds_examples.pipe_desk.level(mut h, -24.0)
+    sounds_examples.pipe_desk.add(mut low, h)
+
+    // ---- Fight: running strings, war drums, a bass that bites.
+    let run: Vec<sounds.SynthNote> = []
+    for b in 0..24 {
+        let k = CHORDS[b / 2]
+        let order: [f32; 16] = [k[1], k[1], k[2], k[1], k[1], k[3], k[1], k[1], k[2], k[1], k[1], k[3], k[1] + 12.0, k[3], k[2], k[3]]
+        for s in 0..16 {
+            let v: f32 = if lean(s) { 0.95 } else { 0.60 }
+            run.push(.{ at_s: C.at(b, s.to_f64()), dur_s: C.steps(0.72), midi: order[s], vel: v })
+            run.push(.{ at_s: C.at(b, s.to_f64()), dur_s: C.steps(0.72), midi: order[s] - 12.0, vel: v * 0.9 })
+        }
+    }
+    let ost = sounds_examples.pipe_desk.play(C, "chamber_strings", run, sounds_examples.pipe_desk.studio(21, 140.0))?
+    fx = sounds.ChainSpec.new()
+    fx.then(.Drive(.{ kind: .Tape, drive_db: 5.0 }))
+    fx.then(.Eq(.{ hp_hz: 140.0, mid2_hz: 2600.0, mid2_q: 0.8, mid2_db: 3.5 }))
+    sounds_examples.pipe_desk.hall(mut fx, 0.16, 1.8)
+    ost = sounds_examples.pipe_desk.through(move ost, fx)
+    sounds_examples.pipe_desk.level(mut ost, -19.5)
+    sounds_examples.pipe_desk.add(mut mid, ost)
+
+    let bs: Vec<sounds.SynthNote> = []
+    for b in 0..24 { for s in 0..16 {
+        if !lean(s) { continue }
+        bs.push(.{ at_s: C.at(b, s.to_f64()), dur_s: C.steps(if s < 12 { 2.4 } else { 1.6 }), midi: CHORDS[b / 2][0], vel: if s == 0 { 1.0 } else { 0.82 } })
+    } }
+    let reese = sounds_examples.pipe_desk.play(C, "reese", bs, .{ grit: 0.75, bright: 0.55, warm: 0.7, ..sounds_examples.pipe_desk.studio(22, 140.0) })?
+    fx = sounds.ChainSpec.new()
+    fx.blend(.Drive(.{ kind: .Fuzz, drive_db: 12.0, tone_hz: 3500.0 }), 0.45, .Linear)
+    fx.then(.Eq(.{ hp_hz: 32.0, mid1_hz: 260.0, mid1_db: -2.0, mid2_hz: 900.0, mid2_db: 2.0, lp_hz: 5000.0 }))
+    reese = sounds_examples.pipe_desk.through(move reese, fx)
+    sounds_examples.pipe_desk.level(mut reese, -19.5)
+    sounds_examples.pipe_desk.duck(mut reese, kick_at.view_of(), -7.0, 0.12)
+    sounds_examples.pipe_desk.add(mut mid, reese)
+
+    let tk: Vec<sounds.SynthNote> = []
+    for b in 0..24 { for s in 0..16 {
+        let last = b % 8 == 7 && s >= 8
+        if s == 0 || s == 6 || s == 12 { tk.push(.{ at_s: C.at(b, s.to_f64()), dur_s: 0.5, midi: 38.0, vel: if s == 0 { 1.0 } else { 0.86 } }) }
+        if lean(s) || last { tk.push(.{ at_s: C.at(b, s.to_f64()) + 0.004, dur_s: 0.3, midi: 45.0, vel: if last { 0.6 + 0.05 * (s - 8).to_f32() } else { 0.78 }, pan: -0.35 }) }
+        if !lean(s) || last { tk.push(.{ at_s: C.at(b, s.to_f64()) + 0.007, dur_s: 0.2, midi: 57.0, vel: if last { 0.7 } else { 0.36 }, pan: 0.40 }) }
+    } }
+    let taiko = sounds_examples.pipe_desk.play(C, "taiko", tk, sounds_examples.pipe_desk.studio(23, 140.0))?
+    fx = sounds.ChainSpec.new()
+    fx.then(.DrumBus(.{ drive: 0.35, comp: 0.35, transients: 0.35, boom_amount: 0.15, boom_hz: 50.0 }))
+    sounds_examples.pipe_desk.hall(mut fx, 0.20, 2.2)
+    taiko = sounds_examples.pipe_desk.through(move taiko, fx)
+    sounds_examples.pipe_desk.level(mut taiko, -18.0)
+    sounds_examples.pipe_desk.add(mut mid, taiko)
+
+    let d: Vec<sounds.DrumHit> = []
+    for b in 0..24 {
+        sounds_examples.pipe_desk.beat(C, mut d, b, .Kick, "9.....8.....8...")
+        sounds_examples.pipe_desk.beat(C, mut d, b, .Snare, if b % 8 == 7 { "........9.6.7899" } else { "........9......." })
+        sounds_examples.pipe_desk.beat(C, mut d, b, .HatClosed, "5.3.5.3.5.3.5.3.")
+    }
+    let kit = sounds_examples.pipe_desk.drums(C, .Industrial, d, 24)
+    fx = sounds.ChainSpec.new()
+    fx.then(.DrumBus(.{ drive: 0.30, comp: 0.35, crunch: 0.12, transients: 0.25 }))
+    fx.then(.SoftClipper(.{ drive_db: 3.0, ceiling_db: -1.0 }))
+    sounds_examples.pipe_desk.hall(mut fx, 0.14, 1.8)
+    kit = sounds_examples.pipe_desk.through(move kit, fx)
+    sounds_examples.pipe_desk.level(mut kit, -18.0)
+    sounds_examples.pipe_desk.add(mut mid, kit)
+
+    // ---- Peak: the theme.
+    let theme: [(u64, f64, f64, f32, f32); 29] = [
+        (0, 0.0, 30.0, 50.0, 0.80), (2, 0.0, 30.0, 53.0, 0.82), (4, 0.0, 30.0, 58.0, 0.86), (6, 0.0, 16.0, 57.0, 0.88), (7, 0.0, 14.0, 61.0, 0.92)
+        (8, 0.0, 12.0, 62.0, 0.90), (8, 12.0, 18.0, 69.0, 0.95)
+        (10, 0.0, 12.0, 70.0, 0.95), (10, 12.0, 4.0, 69.0, 0.85), (11, 0.0, 15.0, 65.0, 0.90)
+        (12, 0.0, 12.0, 69.0, 0.92), (12, 12.0, 12.0, 72.0, 0.96), (13, 8.0, 8.0, 69.0, 0.90)
+        (14, 0.0, 16.0, 67.0, 0.94), (15, 0.0, 8.0, 64.0, 0.88), (15, 8.0, 7.5, 67.0, 0.92)
+        (16, 0.0, 12.0, 70.0, 0.95), (16, 12.0, 19.0, 74.0, 1.0)
+        (18, 0.0, 12.0, 77.0, 1.0), (18, 12.0, 12.0, 74.0, 0.95), (19, 8.0, 8.0, 70.0, 0.92)
+        (20, 0.0, 12.0, 69.0, 0.95), (20, 12.0, 12.0, 74.0, 0.98), (21, 8.0, 8.0, 77.0, 1.0)
+        (22, 0.0, 16.0, 76.0, 1.0), (23, 0.0, 15.0, 73.0, 1.0)
+        (8, 0.0, 1.0, 50.0, 0.5), (16, 0.0, 1.0, 50.0, 0.5), (20, 0.0, 1.0, 50.0, 0.5)
+    ]
+    let hn: Vec<sounds.SynthNote> = []
+    let tb: Vec<sounds.SynthNote> = []
+    for (b, s, len, k, v) in theme {
+        if len < 2.0 { continue }
+        hn.push(.{ at_s: C.at(b, s), dur_s: C.steps(len) * 0.98, midi: k, vel: v })
+        tb.push(.{ at_s: C.at(b, s), dur_s: C.steps(len) * 0.98, midi: k - 12.0, vel: v })
+    }
+    let horns = sounds_examples.pipe_desk.play(C, "french_horn", hn, sounds_examples.pipe_desk.studio(41, 140.0))?
+    let again = sounds_examples.pipe_desk.play(C, "french_horn", hn, .{ tuning_cents: 7.0, ..sounds_examples.pipe_desk.studio(42, 140.0) })?
+    let bones = sounds_examples.pipe_desk.play(C, "trombone", tb, .{ tuning_cents: -5.0, ..sounds_examples.pipe_desk.studio(43, 140.0) })?
+    sounds_examples.pipe_desk.add(mut horns, again)
+    sounds_examples.pipe_desk.add(mut horns, bones)
+    fx = sounds.ChainSpec.new()
+    fx.then(.Drive(.{ kind: .Tube, drive_db: 5.0 }))
+    fx.then(.Eq(.{ hp_hz: 110.0, mid2_hz: 1800.0, mid2_q: 0.8, mid2_db: 3.0 }))
+    sounds_examples.pipe_desk.hall(mut fx, 0.35, 3.2)
+    horns = sounds_examples.pipe_desk.through(move horns, fx)
+    sounds_examples.pipe_desk.level(mut horns, -18.5)
+    sounds_examples.pipe_desk.add(mut high, horns)
+
+    let ch: Vec<sounds.SynthNote> = []
+    let wall: Vec<sounds.SynthNote> = []
+    for i in 0..12 {
+        let k = CHORDS[i]
+        sounds_examples.pipe_desk.chord(C, mut ch, i * 2, 0.0, 31.0, [k[1] - 12.0, k[3] - 12.0, k[1], k[2], k[3]], 0.92)
+        for b in 0..2 { for s in [0.0f64, 6.0, 12.0] { sounds_examples.pipe_desk.chord(C, mut wall, i * 2 + b, s, if s < 12.0 { 4.6 } else { 3.0 }, [k[0] + 12.0, k[0] + 19.0, k[1] - 12.0], if s == 0.0 { 0.95 } else { 0.78 }) } }
+    }
+    let choir = sounds_examples.pipe_desk.play(C, "choir_satb", ch, sounds_examples.pipe_desk.studio(44, 140.0))?
+    fx = sounds_examples.pipe_desk.eq(.{ hp_hz: 170.0, mid2_hz: 2400.0, mid2_db: 2.0 })
+    sounds_examples.pipe_desk.hall(mut fx, 0.42, 4.0)
+    choir = sounds_examples.pipe_desk.through(move choir, fx)
+    sounds_examples.pipe_desk.level(mut choir, -21.0)
+    sounds_examples.pipe_desk.add(mut high, choir)
+
+    let brass = sounds_examples.pipe_desk.play(C, "dark_brass_poly", wall, sounds_examples.pipe_desk.studio(45, 140.0))?
+    fx = sounds.ChainSpec.new()
+    fx.then(.Drive(.{ kind: .Tube, drive_db: 8.0 }))
+    fx.then(.Eq(.{ hp_hz: 90.0, mid2_hz: 1200.0, mid2_db: 3.0 }))
+    sounds_examples.pipe_desk.hall(mut fx, 0.22, 2.4)
+    brass = sounds_examples.pipe_desk.through(move brass, fx)
+    sounds_examples.pipe_desk.level(mut brass, -21.0)
+    sounds_examples.pipe_desk.add(mut high, brass)
+
+    let br: Vec<sounds.SynthNote> = []
+    for b in [0u64, 8, 16] { br.push(.{ at_s: C.at(b, 0.0), dur_s: C.steps(28.0), midi: CHORDS[b / 2][0], vel: 1.0 }) }
+    let blast = sounds_examples.pipe_desk.play(C, "braam", br, .{ grit: 0.5, bright: 0.6, ..sounds_examples.pipe_desk.studio(46, 140.0) })?
+    fx = sounds_examples.pipe_desk.eq(.{ hp_hz: 50.0 })
+    sounds_examples.pipe_desk.hall(mut fx, 0.3, 3.4)
+    blast = sounds_examples.pipe_desk.through(move blast, fx)
+    sounds_examples.pipe_desk.level(mut blast, -22.0)
+    sounds_examples.pipe_desk.add(mut high, blast)
+
+    let cy: Vec<sounds.DrumHit> = []
+    for b in [0u64, 8, 12, 16, 20] { sounds_examples.pipe_desk.beat(C, mut cy, b, .Crash, "9...............") }
+    for b in [7u64, 15, 23] { sounds_examples.pipe_desk.beat(C, mut cy, b, .Splash, "1122334455667789") }
+    let cym = sounds_examples.pipe_desk.drums(C, .Orchestral, cy, 47)
+    sounds_examples.pipe_desk.level(mut cym, -25.0)
+    sounds_examples.pipe_desk.add(mut high, cym)
+
+    sounds_examples.pipe_desk.breaths(C, mut high, [8, 16, 24], -24.0)?
+    sounds_examples.pipe_desk.press(C, low, mid, high, 3.0)
+}

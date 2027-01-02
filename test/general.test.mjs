@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CLEARED_LINES, LOST_LINE, clearedLine, spoken } from '../web/general.js';
-import { RATE } from '../web/sounds.js';
-import { speak } from '../web/voice.js';
+import { RATE, speak } from '../web/voice.js';
 
 test('every cleared wave has a line, and they start over after the last one', () => {
   assert.equal(clearedLine(1), CLEARED_LINES[0]);

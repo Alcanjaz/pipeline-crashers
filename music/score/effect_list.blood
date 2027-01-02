@@ -1,0 +1,66 @@
+/// Every sound effect in the game: heavy hits that stick and break up like a corrupted recording.
+namespace sounds_examples.pipe_effect_list
+
+/// Name, and how loud its loudest 50 ms is, in dB.
+pub const NAMES: [(str, f32); 26] = [
+    ("slash", -18.5), ("finisher", -10.0), ("chip", -25.0), ("block", -19.5), ("break", -11.5)
+    ("smash1", -9.5), ("smash2", -9.5), ("smash3", -9.5), ("bigSmash", -5.5), ("shot", -4.5)
+    ("jump", -12.5), ("slam", -5.0), ("charge", -16.0), ("beam", -5.5), ("blink", -14.0), ("dash", -14.0)
+    ("swap", -12.5), ("hurt", -7.0), ("reloaded", -23.0), ("alert", -24.0), ("earned", -17.0), ("pick", -15.5)
+    ("cleared", -12.5), ("wave", -8.5), ("over", -9.0), ("tick", -23.0)
+]
+
+/// The clean hit under a sound: steel, stone and big drums.
+priv fn hit(name: str) -> sounds_examples.pipe_effects.Recipe {
+    match name {
+        "slash" => .{ len_s: 0.19, layers: [.{ id: "swish", st: 4.0, keep_ms: 70.0 }, .{ id: "sword_draw", hp: 2200.0, keep_ms: 55.0, db: -7.0 }, .{ id: "punch_quick", db: -7.0, keep_ms: 50.0 }] }
+        "finisher" => .{ len_s: 0.60, hall: 0.10, layers: [.{ id: "sword_clash", keep_ms: 260.0 }, .{ id: "punch_heavy", keep_ms: 140.0 }, .{ id: "swish", st: -4.0, keep_ms: 120.0, db: -3.0 }, .{ id: "cinema_boom", midi: 38.0, keep_ms: 130.0, db: -2.0 }] }
+        "chip" => .{ len_s: 0.10, layers: [.{ id: "sword_clash", st: 5.0, keep_ms: 30.0 }, .{ id: "metal_tap", keep_ms: 30.0, db: -3.0 }] }
+        "block" => .{ len_s: 0.18, layers: [.{ id: "armor_clank", keep_ms: 70.0 }, .{ id: "metal_pipe", st: 2.0, keep_ms: 70.0, db: -5.0 }] }
+        "break" => .{ len_s: 0.40, hall: 0.06, layers: [.{ id: "glass_pane", keep_ms: 160.0 }, .{ id: "armor_clank", keep_ms: 120.0, db: -2.0 }, .{ id: "shockwave_crack", keep_ms: 90.0, db: -3.0 }] }
+        "smash1" => .{ len_s: 0.42, layers: [.{ id: "concrete_slam", keep_ms: 130.0 }, .{ id: "glass_bottle", hp: 1400.0, keep_ms: 140.0, db: -5.0 }, .{ id: "punch_heavy", keep_ms: 90.0, db: -1.0 }] }
+        "smash2" => .{ len_s: 0.40, layers: [.{ id: "crate_crash", keep_ms: 130.0 }, .{ id: "metal_sheet", hp: 500.0, keep_ms: 120.0, db: -6.0 }, .{ id: "heavy_thud", keep_ms: 90.0 }] }
+        "smash3" => .{ len_s: 0.45, layers: [.{ id: "stone_drop", keep_ms: 120.0 }, .{ id: "ceramic_mug", hp: 900.0, keep_ms: 150.0, db: -4.0 }, .{ id: "metallic_breach", keep_ms: 110.0, db: -2.0 }] }
+        "bigSmash" => .{ len_s: 1.00, hall: 0.10, layers: [.{ id: "tight_blast", keep_ms: 300.0 }, .{ id: "concrete_slam", keep_ms: 240.0 }, .{ id: "shard_scatter", hp: 1200.0, at_ms: 40.0, keep_ms: 350.0, db: -6.0 }, .{ id: "cinema_boom", midi: 26.0, dur_s: 0.6, keep_ms: 320.0 }] }
+        "shot" => .{ len_s: 1.00, drive_db: 6.0, hall: 0.08, layers: [.{ id: "cannon_shot", keep_ms: 260.0 }, .{ id: "shockwave_crack", keep_ms: 120.0, db: -1.0 }, .{ id: "cinema_boom", midi: 33.0, dur_s: 0.4, keep_ms: 200.0, db: -1.0 }, .{ id: "lock_latch", at_ms: 400.0, st: -3.0, keep_ms: 90.0, db: -13.0 }, .{ id: "armor_clank", at_ms: 520.0, hp: 700.0, keep_ms: 70.0, db: -15.0 }] }
+        "jump" => .{ len_s: 0.52, layers: [.{ id: "punch_heavy", keep_ms: 90.0 }, .{ id: "torch_whoosh", keep_ms: 230.0 }, .{ id: "steam_hiss", keep_ms: 180.0, db: -7.0 }] }
+        "slam" => .{ len_s: 1.10, drive_db: 5.0, hall: 0.10, layers: [.{ id: "giant_footstep", keep_ms: 300.0 }, .{ id: "concrete_slam", keep_ms: 260.0 }, .{ id: "cinema_boom", midi: 26.0, dur_s: 0.8, keep_ms: 380.0 }, .{ id: "rockslide", at_ms: 60.0, keep_ms: 400.0, db: -9.0 }] }
+        "charge" => .{ len_s: 0.40, layers: [.{ id: "reverse_suck", rise: true, keep_ms: 390.0 }, .{ id: "bowed_tine_screech", rise: true, keep_ms: 390.0, db: -8.0 }, .{ id: "electric_arc", keep_ms: 380.0, db: -11.0 }] }
+        "beam" => .{ len_s: 0.95, drive_db: 6.0, hall: 0.14, layers: [.{ id: "thunder_close", keep_ms: 380.0 }, .{ id: "spell_cast", hp: 300.0, keep_ms: 320.0, db: -2.0 }, .{ id: "shockwave_crack", keep_ms: 120.0, db: -1.0 }, .{ id: "cinema_boom", midi: 29.0, dur_s: 0.5, keep_ms: 260.0 }] }
+        "blink" => .{ len_s: 0.36, hall: 0.08, layers: [.{ id: "reverse_suck", rise: true, keep_ms: 90.0 }, .{ id: "cape_whip", at_ms: 70.0, keep_ms: 110.0 }, .{ id: "punch_quick", at_ms: 90.0, keep_ms: 80.0, db: -3.0 }] }
+        "dash" => .{ len_s: 0.40, layers: [.{ id: "whip_snap", keep_ms: 140.0 }, .{ id: "whoosh", st: 4.0, keep_ms: 180.0, db: -1.0 }, .{ id: "sword_draw", hp: 1500.0, keep_ms: 170.0, db: -5.0 }] }
+        "swap" => .{ len_s: 0.38, layers: [.{ id: "cape_whip", keep_ms: 120.0, db: -4.0 }, .{ id: "armor_clank", at_ms: 110.0, keep_ms: 110.0 }, .{ id: "heavy_thud", at_ms: 120.0, keep_ms: 110.0 }] }
+        "hurt" => .{ len_s: 0.48, drive_db: 7.0, layers: [.{ id: "punch_heavy", keep_ms: 150.0 }, .{ id: "armor_clank", keep_ms: 130.0, db: -3.0 }, .{ id: "cinema_boom", midi: 32.0, keep_ms: 150.0 }, .{ id: "body_fall", at_ms: 40.0, keep_ms: 140.0, db: -5.0 }] }
+        "reloaded" => .{ len_s: 0.30, layers: [.{ id: "lock_latch", keep_ms: 90.0 }, .{ id: "sword_draw", hp: 3000.0, at_ms: 60.0, keep_ms: 110.0, db: -6.0 }] }
+        "alert" => .{ len_s: 0.22, layers: [.{ id: "modal_metal", midi: 86.0, dur_s: 0.06, keep_ms: 40.0 }, .{ id: "modal_metal", midi: 87.0, dur_s: 0.06, at_ms: 75.0, keep_ms: 50.0 }] }
+        _ => .{ len_s: 0.12, layers: [.{ id: "wood_tap", st: 3.0, keep_ms: 40.0 }, .{ id: "metal_tap", keep_ms: 35.0, db: -4.0 }] }
+    }
+}
+
+/// The recipe of one sound in [[NAMES]]. Musical cues are played by broken glass machines.
+pub fn recipe(name: str) -> sounds_examples.pipe_effects.Recipe {
+    let broken: sounds_examples.pipe_effects.Stick = match name {
+        "slash" => .{ hz: 900.0, octaves: 1.6, chirp: 0.35, ring_s: 0.07 }
+        "finisher" => .{ hz: 420.0, octaves: 2.6, chirp: 0.35, ring_s: 0.20 }
+        "chip" | "block" | "alert" | "tick" | "reloaded" => .{ hz: 1200.0, octaves: 1.0, chirp: 0.25, ring_s: 0.05 }
+        "jump" => .{ hz: 240.0, octaves: 0.0, climb: 0.28, chirp: 0.30, ring_s: 0.35 }
+        "charge" => .{ hz: 330.0, octaves: 0.4, climb: 0.26, chirp: 0.40, ring_s: 0.60 }
+        "blink" => .{ hz: 2400.0, octaves: 0.3, climb: -0.45, chirp: 0.50, ring_s: 0.20 }
+        "dash" => .{ hz: 700.0, octaves: 2.2, chirp: 0.32, ring_s: 0.16 }
+        "shot" | "slam" => .{ hz: 220.0, octaves: 3.3, chirp: 0.38, ring_s: 0.40 }
+        "beam" => .{ hz: 390.0, octaves: 3.0, chirp: 0.40, ring_s: 0.36 }
+        "earned" | "pick" | "cleared" => .{ hz: 587.33, octaves: 0.0, climb: 0.0, chirp: 0.10, ring_s: 0.12 }
+        "wave" | "over" => .{ hz: 146.83, octaves: 0.0, chirp: 0.22, ring_s: 0.8 }
+        _ => .{ hz: 500.0, octaves: 2.4, chirp: 0.30, ring_s: 0.12 }
+    }
+    let r = match name {
+        "earned" => sounds_examples.pipe_effects.Recipe { len_s: 1.00, hall: 0.20, layers: [.{ id: "fm_glass_bell", midi: 74.0, keep_ms: 300.0 }, .{ id: "fm_glass_bell", midi: 77.0, at_ms: 91.0, keep_ms: 300.0 }, .{ id: "fm_glass_bell", midi: 81.0, at_ms: 182.0, keep_ms: 300.0 }, .{ id: "fm_glass_bell", midi: 86.0, at_ms: 273.0, keep_ms: 350.0 }] }
+        "pick" => sounds_examples.pipe_effects.Recipe { len_s: 0.90, hall: 0.16, layers: [.{ id: "glitch_cut", keep_ms: 160.0, db: -3.0 }, .{ id: "fm_glass_bell", midi: 74.0, keep_ms: 350.0 }, .{ id: "fm_glass_bell", midi: 81.0, at_ms: 91.0, keep_ms: 350.0 }, .{ id: "cinema_boom", midi: 38.0, keep_ms: 180.0, db: -2.0 }] }
+        "cleared" => sounds_examples.pipe_effects.Recipe { len_s: 2.00, hall: 0.28, layers: [.{ id: "dark_brass_poly", midi: 50.0, dur_s: 1.2, keep_ms: 1300.0 }, .{ id: "dark_brass_poly", midi: 57.0, dur_s: 1.2, keep_ms: 1300.0 }, .{ id: "fm_glass_bell", midi: 74.0, dur_s: 1.0, at_ms: 182.0, keep_ms: 900.0, db: -4.0 }, .{ id: "fm_glass_bell", midi: 81.0, dur_s: 1.0, at_ms: 364.0, keep_ms: 900.0, db: -4.0 }, .{ id: "cinema_boom", midi: 26.0, dur_s: 0.6, keep_ms: 400.0 }] }
+        "wave" => sounds_examples.pipe_effects.Recipe { len_s: 1.80, drive_db: 7.0, hall: 0.18, layers: [.{ id: "braam", midi: 26.0, dur_s: 1.0, keep_ms: 1000.0 }, .{ id: "braam", midi: 38.0, dur_s: 1.0, keep_ms: 1000.0, db: -2.0 }, .{ id: "glitch_cut", keep_ms: 250.0, db: -3.0 }, .{ id: "cinema_boom", midi: 26.0, dur_s: 0.8, keep_ms: 450.0, db: 2.0 }] }
+        "over" => sounds_examples.pipe_effects.Recipe { len_s: 2.30, drive_db: 5.0, hall: 0.25, layers: [.{ id: "power_down", keep_ms: 1500.0 }, .{ id: "abyss_drop", keep_ms: 1300.0 }, .{ id: "glitch_cut", keep_ms: 300.0, db: -6.0 }] }
+        _ => hit(name)
+    }
+    r.stick = broken
+    r
+}

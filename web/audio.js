@@ -1,6 +1,6 @@
-// Plays the sounds from sounds.js. Browsers stay silent until the player taps something,
-// so nothing is heard before `wake`.
-import { RATE, EFFECT_NAMES, effect, music } from './sounds.js';
+// Plays the effects in effects.flac and the music in music/. Browsers stay silent until the player
+// taps something, so nothing is heard before `wake`.
+import { RATE } from './voice.js';
 
 // The event bits from src/sim.blood, and what each one sounds like.
 const EVENTS = [
@@ -9,50 +9,64 @@ const EVENTS = [
   [1 << 12, 'earned'], [1 << 13, 'reloaded'], [1 << 14, 'bigSmash'], [1 << 15, 'alert'], [1 << 16, 'finisher'],
   [1 << 17, 'block'], [1 << 18, 'break'],
 ];
-const MAX_VOICES = 18;
+const MAX_VOICES = 24;
 const SHORTEST_GAP = 0.045;
-const MUSIC_VOLUME = 0.6;
+const MUSIC_VOLUME = 0.62;
+
+// "Last Runner" (music/score/last_runner.blood): three loops that always play together.
+const LAYERS = ['low', 'mid', 'high'];
+// 24 bars of 4 beats at 140 beats a minute.
+const LOOP_SECONDS = 96 * 60 / 140;
+// Every file starts and ends with a little of its own loop, so silence added by the browser's
+// decoder never lands inside it.
+const LOOP_FROM = 0.1;
+const clamp01 = x => Math.min(1, Math.max(0, x));
+
+async function load(path) {
+  const reply = await fetch(path);
+  if (!reply.ok) throw new Error(`No sound: ${path} ${reply.status}`);
+  return reply;
+}
+// Older Safari only answers through the callbacks.
+const decode = (context, bytes) => new Promise((done, fail) => context.decodeAudioData(bytes, done, fail));
 
 export function createAudio() {
   const Context = window.AudioContext ?? window.webkitAudioContext;
-  const samples = new Map();
-  const buffers = new Map();
   const lastPlayed = new Map();
-  let speech = null, line = null, ducked = false, over = false;
-  let ctx = null, effects = null, songs = null, high = null, sources = null;
+  let sheet = null, speech = null, line = null, ducked = false, over = false;
+  let ctx = null, effects = null, songs = null, high = null, mid = null, sources = null, loading = false;
   let soundOn = true, musicOn = true, resting = false, voices = 0;
 
-  // Built one at a time between frames, so the title screen never stutters.
-  const jobs = [...EFFECT_NAMES.map(n => [n, () => effect(n)]), ['music-low', () => music('low')], ['music-high', () => music('high')]];
-  (function build() {
-    const job = jobs.shift();
-    if (!job) return startMusic();
-    samples.set(job[0], job[1]());
-    setTimeout(build, 4);
-  })();
-
-  function bufferFor(name) {
-    if (!buffers.has(name) && samples.has(name)) {
-      const data = samples.get(name);
-      const buffer = ctx.createBuffer(1, data.length, RATE);
-      buffer.copyToChannel(data, 0);
-      buffers.set(name, buffer);
-      samples.delete(name);
-    }
-    return buffers.get(name);
+  // Every effect is in one file, and effects.json says where each starts and how long it is, in
+  // seconds. It is decoded right away, so the first tap already has sound.
+  const Decoder = window.OfflineAudioContext ?? window.webkitOfflineAudioContext;
+  if (Decoder) {
+    Promise.all([
+      load('effects.json').then(reply => reply.json()),
+      load('effects.flac').then(reply => reply.arrayBuffer()).then(bytes => decode(new Decoder(2, 1, 44100), bytes)),
+    ]).then(([at, buffer]) => { sheet = { at, buffer }; }).catch(error => console.warn(error));
   }
 
+  /** Loads the three loops once sound is allowed, and starts them on the same sample. */
   function startMusic() {
-    if (!ctx || sources || !(samples.has('music-high') || buffers.has('music-high'))) return;
-    const at = ctx.currentTime + 0.05;
-    sources = ['music-low', 'music-high'].map(name => {
-      const source = ctx.createBufferSource();
-      source.buffer = bufferFor(name);
-      source.loop = true;
-      source.connect(name === 'music-high' ? high : songs);
-      source.start(at);
-      return source;
-    });
+    if (loading) return;
+    loading = true;
+    Promise.all(LAYERS.map(async layer => {
+      const reply = await load(`music/last_runner-${layer}.m4a`);
+      return decode(ctx, await reply.arrayBuffer());
+    })).then(loops => {
+      const at = ctx.currentTime + 0.05;
+      sources = loops.map((buffer, i) => {
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.loop = true;
+        source.loopStart = LOOP_FROM;
+        source.loopEnd = LOOP_FROM + LOOP_SECONDS;
+        source.connect([songs, mid, high][i]);
+        source.start(at, LOOP_FROM);
+        return source;
+      });
+    }).catch(error => { console.warn(error); loading = false; });
   }
 
   const glide = (param, value, seconds) => param.setTargetAtTime(value, ctx.currentTime, seconds / 3);
@@ -86,10 +100,14 @@ export function createAudio() {
         speech.connect(limiter);
         songs = ctx.createGain();
         songs.gain.value = 0;
-        songs.connect(limiter);
+        // The music is mastered already. Through the limiter, every kick would push the effects down.
+        songs.connect(ctx.destination);
         high = ctx.createGain();
         high.gain.value = 0;
         high.connect(songs);
+        mid = ctx.createGain();
+        mid.gain.value = 0;
+        mid.connect(songs);
         applyMix();
         startMusic();
       }
@@ -103,28 +121,31 @@ export function createAudio() {
     },
     setSound(on) { soundOn = on; applyMix(); },
     setMusic(on) { musicOn = on; applyMix(); },
-    /** `heat` from 0 to 1 brings in the drums; `hurry` speeds the song up a little. */
+    /** `heat` from 0 to 1 brings in the drums, then the peak; `hurry` speeds the song up a little. */
     setMood(heat, hurry) {
       if (!ctx) return;
-      glide(high.gain, heat, 1.2);
+      glide(mid.gain, clamp01(heat / 0.3), 0.6);
+      glide(high.gain, clamp01((heat - 0.3) / 0.5), 1.2);
       if (sources) for (const s of sources) glide(s.playbackRate, hurry ? 1.08 : 1, 0.6);
     },
     play(name, volume = 1, rate = 1) {
-      if (!ctx || !soundOn || ctx.state !== 'running') return;
+      if (!ctx || !soundOn) return;
+      // Until the very first tap has woken the sound up, it can wait: it plays as soon as that happens.
+      if (ctx.state !== 'running' && ctx.currentTime > 0) return;
       const now = ctx.currentTime;
       if (voices >= MAX_VOICES || now - (lastPlayed.get(name) ?? -1) < SHORTEST_GAP) return;
-      const buffer = bufferFor(name);
-      if (!buffer) return;
+      const slice = sheet?.at[name];
+      if (!slice) return;
       lastPlayed.set(name, now);
       const source = ctx.createBufferSource();
-      source.buffer = buffer;
+      source.buffer = sheet.buffer;
       source.playbackRate.value = rate;
       const gain = ctx.createGain();
       gain.gain.value = volume;
       source.connect(gain).connect(effects);
       voices++;
       source.onended = () => { voices--; gain.disconnect(); };
-      source.start();
+      source.start(0, slice[0], slice[1]);
     },
     /** Speaks these samples and cuts off the line before. Nothing to say just stops.
      *  `quiet` turns everything else down until the line ends. */
@@ -156,7 +177,7 @@ export function createAudio() {
       }
     },
     /** For the tests and the ?stats line. */
-    get state() { return { context: ctx?.state ?? 'none', voices, ready: jobs.length === 0, music: !!sources, heat: high?.gain.value ?? 0, played: Object.fromEntries(lastPlayed) }; },
+    get state() { return { context: ctx?.state ?? 'none', voices, ready: !!sheet, music: !!sources, mid: mid?.gain.value ?? 0, heat: high?.gain.value ?? 0, played: Object.fromEntries(lastPlayed) }; },
     get context() { return ctx; },
   };
 }

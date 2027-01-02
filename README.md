@@ -85,7 +85,7 @@ blood lint
 
 The rules, the models and the camera are written in Blood and compiled to WebAssembly. Every frame, the page sends Blood the player's input and gets back a list of things to draw. Plain JavaScript and WebGL2 do the rest, with no libraries.
 
-There are no model or sound files. Blood builds the models from simple shapes, and `web/sounds.js` generates every effect and the music from arithmetic. Even the general who mumbles at you between waves is code: `web/voice.js` turns the letters of each line into rough mouth shapes.
+There are no model files: Blood builds them from simple shapes. The music and the sound effects are written in Blood too, and rendered ahead of time. The music is three loops that always play together: the fight brings in the second, and a rampage or the last 10 seconds bring in the third. Even the general who mumbles at you between waves is code: `web/voice.js` turns the letters of each line into rough mouth shapes.
 
 | File | What it does |
 |---|---|
@@ -103,10 +103,23 @@ There are no model or sound files. Blood builds the models from simple shapes, a
 | `web/looks.js` | Light, colours and the terminal characters |
 | `web/bars.js`, `web/edges.js` | Health bars, and arrows to errors out of view |
 | `web/input.js` | Touch and keyboard |
-| `web/audio.js`, `web/sounds.js` | Playing and generating sound |
+| `web/audio.js` | Playing the music and the sound effects |
+| `music/` | What the music and the sound effects are made from |
 | `web/general.js`, `web/voice.js` | What the general says between waves, and his voice |
 
 [PROTOTYPE.md](PROTOTYPE.md) has the story, the design choices and what was tried and dropped.
+
+## Change the sound
+
+The rendered files are in git, so you only need this to change them. It runs on macOS and needs a [blood-sound](https://github.com/anomalyco/blood-sound) checkout at the commit named in `music/make.sh`, and Blood 0.0.30, which is newer than the one the game uses.
+
+```sh
+export BLOOD_SOUND=~/blood-sound BLOOD_BIN=~/blood-0.0.30/blood
+music/make.sh       # the music, "Last Runner"
+music/effects.sh    # the sound effects
+```
+
+Both also leave a preview to listen to in `music/out/`.
 
 ## Deploy
 
@@ -119,5 +132,10 @@ This publishes `web/` as static files on Cloudflare, using the address in `wrang
 ## Credits
 
 The title font is Grenze Gotisch, under the [SIL Open Font License](web/fonts/OFL.txt).
+
+The game's music and sound effects are made with [blood-sound](https://github.com/anomalyco/blood-sound), under the MIT License. It contains no recordings, but some of its instruments were measured from open ones, [all listed here](https://github.com/anomalyco/blood-sound/blob/08252eeba300ee7f28e071becc84c41cd6fcee59/THIRD-PARTY-NOTICES.md). The ones in this game that ask for credit:
+
+- Strings, French horn and trombone: [TinySOL](https://zenodo.org/records/3685367) by Cella, Ghisi, Lostanlen, Lévy, Fineberg and Maresz, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Taiko: recordings by [kevp888](https://freesound.org/people/kevp888/sounds/475189/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and [jobro](https://freesound.org/people/jobro/sounds/112248/), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
 
 The trailer's music plays recordings from [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE), which are public domain.

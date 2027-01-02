@@ -470,7 +470,7 @@ function tick(now) {
     }
   }
   const danger = playing && s.phase === PLAYING && s.clock < LOW_CLOCK;
-  const mood = !playing || s.phase !== PLAYING ? 0 : danger ? 1 : Math.min(1, 0.3 + 0.12 * (s.wave - 1));
+  const mood = !playing || s.phase !== PLAYING ? 0 : danger || s.rampage ? 1 : Math.min(1, 0.3 + 0.12 * (s.wave - 1));
   if (mood !== lastMood) audio.setMood(lastMood = mood, danger);
   if (!resting) pacer.add(ms);
   if (stats) showStats(now, ms, performance.now() - began, frame);
