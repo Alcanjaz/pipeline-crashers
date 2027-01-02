@@ -5,7 +5,7 @@ priv fn count(s: pipe.scene.Scene, m: pipe.models.Model) -> u64 { s.lists[m.id()
 test "every model id points at its own mesh, and all meshes are sound" {
     let all = pipe.models.build_all()
     assert all.len() == pipe.models.COUNT
-    assert pipe.models.Model.Screen.id() == pipe.models.COUNT - 1
+    assert pipe.models.Model.Fist.id() == pipe.models.COUNT - 1
     for m in all {
         assert m.vertex_count() > 0
         assert m.tris.len() % 3 == 0
@@ -44,7 +44,9 @@ test "only the hero in play is in the room" {
     let s = pipe.scene.Scene.new()
     g.start()
     s.build(g, 0.016, 1.8, false)
-    assert count(s, .LinBody) == 1
+    // Runner 03 by the door is a Lin too, but has lost the coat.
+    assert count(s, .LinCape) == 1
+    assert count(s, .LinBody) == 2
     assert count(s, .EnforceBody) == 0
     assert count(s, .LookerBody) == 0
 }

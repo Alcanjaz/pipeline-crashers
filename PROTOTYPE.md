@@ -2,20 +2,67 @@
 
 ## Question
 
-What does the game look like as full cyberpunk instead of comic?
+How good can the game look with all its art made in Blood, while still running in a browser on a phone?
 
 ## Answer
 
-A rooftop in the rain over a black and dark red city. The heroes wear black armour, and only their eyes and weapons glow. Everything that glitches is made of terminal symbols, and the scene tells the story of the last runner. The heroes keep their tiny proportions and the gothic titles stay.
+Settled by the owner on 2027-01-01, after playing it. The heroes and errors stay chunky toys, rebuilt with more detail and brought to life with animation. A realistic look was built and dropped: it cost more, heated the owner's phone, and did not make the game more immersive.
 
-This replaces the comic look: no ink outlines, no halftone dots, no stepped light.
+The world is unchanged: a rooftop in the rain over a black and dark red city. The heroes wear black armour, and only their eyes and weapons glow. Everything that glitches is made of terminal symbols, and the scene tells the story of the last runner. The gothic titles stay.
 
 How the owner got there:
 
-1. Three looks were built: the red room with neon only on the heroes, a neon server hall, and a full neon city.
-2. The owner picked the city "with red dark style" of the red room, and asked for less neon on the characters.
-3. Of black armour and painted armour, the owner picked black.
-4. The owner asked for terminal symbols in the glitches and the scene, "revealing more of the world", and loved the result.
+1. The owner wanted old archetypes blended with robots, desperation, and heroes who fight bravely to the end. Only three things had to stay: black armour, the black and red city, and terminal symbols.
+2. Three realistic versions were built, each with its own light. The owner picked the first.
+3. The owner's phone heated up. A lighter setting for phones cut the work by two thirds.
+4. The owner went back to the toys, and asked for the new ideas to be used on them and for livelier animation.
+
+An earlier round chose this city over a comic look: no ink outlines, no halftone dots, no stepped light.
+
+## The toys (`src/toys.blood`)
+
+| Toy | What it is |
+|---|---|
+| Lin | The last runner: pointed hood, breathing mask, scarf, torn coat, three plates on one shoulder |
+| Enforce | A riot knight: dome shoulders, tabard, three-barrel gun, the last build logs pinned to the armour |
+| Looker | A monk: round helmet with one big eye, robe, prayer beads, broken halo, staff |
+| Mites and bugs | Beasts on six legs with two raised claws |
+| Blocks | A furnace with a face and two big fists |
+| Code smells | A leaking gas sac under a cracked dome |
+| Runner 03 | A dead Lin without a coat, sitting by the Deploy door, at 28% brightness |
+
+| Part | Colour |
+|---|---|
+| Hero armour / its edges | `24262d` / `626874` bare metal |
+| Cloth / hood and coat / joints | `14141a` / `0d0b0e` / `0c0d10` matte |
+| Bone plates / paper | `b7a68e` / `a8977e` |
+| Hero colour | Lin `ff6a10`, Enforce `2a62d8`, Looker `c42480` |
+| Hero lights, brightness 1.2 to 1.7 | Lin `ff8a1a`, Enforce `2fd8ff`, Looker `ff4fc8` |
+| Enemy shell / flesh / claws | `2a0a10` / `1a060a` / `5c3a38` |
+| Enemy light, brightness 1.4 to 3.4 | `ff2434`; code smells `9cff2a`, `b6ff3a`, `d8ff7a` |
+
+## How they move (`src/motion.blood`)
+
+Looks only: rules, speeds, timing and reach are unchanged. Hits still land on the first frame of an attack, so the life is in the swing, the follow-through and the recovery. Every part of a pose sits on a spring, so moves overshoot, settle and run into each other. Everything stops in the freeze on impact.
+
+| Who | Moves |
+|---|---|
+| Lin | Runs with the blade trailing behind. The last slash is a full turn in 0.3 s. Skids out of a dash. |
+| Enforce | Stomps. The gun kicks back and the barrels spin. Landing squashes the body by 34%, then it springs up. |
+| Looker | Leans into the glide. The halo spins up while charging. The beam throws the body back. |
+| Mites and bugs | Three feet down, three in the air. They rear up with claws raised, then strike. |
+| Blocks | Raise both fists overhead and slam. |
+| Code smells | Swell by 26%, then flatten. |
+| Every hero | Looks at the nearest error within 7. Breathes hard in the last 15 seconds. Raises the weapon after a win, slumps after a loss. |
+
+## Cost
+
+| | Before | Toys | Realistic, full / phone setting |
+|---|---|---|---|
+| One frame at 1688 × 780 on an M1 Pro | 1.72 ms | 1.75 ms | 8 to 9 ms / 3 ms |
+| `pipe.wasm` | 254 KB | 320 KB | |
+
+- The game now draws at most 60 frames a second, and 30 behind a menu, so phones with a 120 Hz screen stay cooler.
 
 ## The story
 
@@ -23,7 +70,7 @@ You are runner 04, the last one still working. Runners 01 to 03 are lost, nobody
 
 The humans left, but their agents are still running with nobody there to turn them off, so the slop never stops. The general who talks to you is a machine too. He is bitter about being abandoned, proud of the machines that stayed, and now and then lets slip that he still hoped the humans would come back.
 
-## Values
+## The world
 
 Light, in linear colour, is in `LOOK` in `web/looks.js`:
 
@@ -39,10 +86,6 @@ Light, in linear colour, is in `LOOK` in `web/looks.js`:
 
 | Part | Colour |
 |---|---|
-| Hero armour / under-suit | `3f434c` bare metal / `17191e` matte |
-| Hero painted lines | Lin `ff7a1a`, Enforce `2f6fe0`, Looker `d8328f` |
-| Hero lights, brightness 1.5 | Lin `ff8a1a`, Enforce `2fd8ff`, Looker `ff4fc8` |
-| What glows | Lin's visor and blade; Enforce's visor, reactor and muzzles; Looker's eye and staff gem |
 | City neon, at 42% | `b80f1a`, `7a0a12`, `ffb48c` |
 | Signs | `d41a26`, `8a1019`, `ffc9ae` |
 | Enemy edge light | 2.6, 0.03, 0.08; code smells 0.4, 1.5, 0.04 |
@@ -64,7 +107,8 @@ Light, in linear colour, is in `LOOK` in `web/looks.js`:
 
 ## Left for the final build
 
-- Try it on a real phone. In headless Chrome on a computer it held 60 fps at 1280 × 640 and at 1688 × 780.
+- The toys have not been tried on a real phone for a long run. The owner's phone heated up with the realistic look, not checked since.
+- Some intro close-ups, such as "Slash the bugs", cut off the heroes' heads.
 
 # Prototype: the intro
 

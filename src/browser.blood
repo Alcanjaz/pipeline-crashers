@@ -123,22 +123,29 @@ pub fn next_wave(app: u64) -> bool {
     std.hot.with_box_mut<App, bool>(app) { mut a => a.game.next_wave() }
 }
 
+pub struct Shelf { all: Vec<pipe.mesh.Mesh> }
+
+/// Builds every model once. The page keeps the handle while it copies them.
+@export("pc_models_open")
+pub fn models_open() -> u64 { std.hot.box_new<Shelf>(Shelf { all: pipe.models.build_all() }) }
+
 /// Fills `sizes` with the model count, vertex floats and index count, then each model's first
 /// index and index count. Returns how many numbers that is.
 @export("pc_model_sizes")
-pub fn model_sizes(mut sizes: [u32]) -> u32 {
-    let all = pipe.models.build_all()
-    let need = 3 + all.len() * 2
+pub fn model_sizes(shelf: u64, mut sizes: [u32]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Shelf>(shelf) else { return 0 }
+    defer { std.hot.box_put<Shelf>(shelf, move s) }
+    let need = 3 + s.all.len() * 2
     if sizes.len() < need { return 0 }
     let first: u64 = 0
     let floats: u64 = 0
-    for i in 0..all.len() {
+    for i in 0..s.all.len() {
         sizes[3 + i * 2] = first.to_u32()
-        sizes[4 + i * 2] = all[i].tris.len().to_u32()
-        first += all[i].tris.len()
-        floats += all[i].verts.len()
+        sizes[4 + i * 2] = s.all[i].tris.len().to_u32()
+        first += s.all[i].tris.len()
+        floats += s.all[i].verts.len()
     }
-    sizes[0] = all.len().to_u32()
+    sizes[0] = s.all.len().to_u32()
     sizes[1] = floats.to_u32()
     sizes[2] = first.to_u32()
     need.to_u32()
@@ -146,11 +153,12 @@ pub fn model_sizes(mut sizes: [u32]) -> u32 {
 
 /// Copies every model into one vertex and one index buffer.
 @export("pc_model_data")
-pub fn model_data(mut verts: [f32], mut tris: [u32]) -> bool {
-    let all = pipe.models.build_all()
+pub fn model_data(shelf: u64, mut verts: [f32], mut tris: [u32]) -> bool {
+    let .Some(s) = std.hot.try_box_take<Shelf>(shelf) else { return false }
+    defer { std.hot.box_put<Shelf>(shelf, move s) }
     let v: u64 = 0
     let t: u64 = 0
-    for m in all {
+    for m in s.all {
         let base = (v / pipe.mesh.FLOATS_PER_VERTEX).to_u32()
         if v + m.verts.len() > verts.len() || t + m.tris.len() > tris.len() { return false }
         for x in m.verts {
@@ -162,6 +170,7 @@ pub fn model_data(mut verts: [f32], mut tris: [u32]) -> bool {
             t += 1
         }
     }
+    s.all.clear()
     true
 }
 
