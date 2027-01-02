@@ -258,7 +258,7 @@ priv fn pipe.scene.Scene.put_title(mut s: pipe.scene.Scene, g: pipe.sim.Game, ca
             // They light one after another, each with a stutter.
             let since = g.sign - 0.25 - 0.085 * n.to_f32()
             let beat = std.f32.fract(s.noise[n * 3 + 40] * 13.0 + std.f32.floor(g.now * 14.0) * 0.618_034)
-            let gain: f32 = if calm { 1.0 } else if since < 0.0 { 0.0 } else if since < 0.35 { if beat > 0.5 { 1.0 } else { 0.1 } } else { 1.0 }
+            let gain: f32 = if g.sign < 0.0 { 0.0 } else if calm { 1.0 } else if since < 0.0 { 0.0 } else if since < 0.35 { if beat > 0.5 { 1.0 } else { 0.1 } } else { 1.0 }
             if !calm && since > 0.35 {
                 let slow = std.f32.fract(g.now * (0.11 + 0.05 * s.noise[n + 70]) + s.noise[n + 90])
                 // The A and the loose S are on their last legs.

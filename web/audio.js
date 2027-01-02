@@ -35,6 +35,8 @@ export function createAudio() {
   const lastPlayed = new Map();
   let sheet = null, speech = null, line = null, ducked = false, over = false;
   let ctx = null, effects = null, songs = null, high = null, mid = null, sources = null, loading = false;
+  // The music's three loops once they are decoded, and when the score of the intro started.
+  let loops = null, scoreAt = null;
   let soundOn = true, musicOn = true, resting = false, voices = 0;
 
   // Every effect is in one file, and effects.json says where each starts and how long it is, in
@@ -47,26 +49,35 @@ export function createAudio() {
     ]).then(([at, buffer]) => { sheet = { at, buffer }; }).catch(error => console.warn(error));
   }
 
-  /** Loads the three loops once sound is allowed, and starts them on the same sample. */
-  function startMusic() {
-    if (loading) return;
+  /** Loads the music's three loops. Needs no tap, so the intro can start with its score. */
+  async function loadMusic() {
+    if (loops || loading || !(ctx || Decoder)) return;
     loading = true;
-    Promise.all(LAYERS.map(async layer => {
-      const reply = await load(`music/last_runner-${layer}.m4a`);
-      return decode(ctx, await reply.arrayBuffer());
-    })).then(loops => {
-      const at = ctx.currentTime + 0.05;
-      sources = loops.map((buffer, i) => {
-        const source = ctx.createBufferSource();
-        source.buffer = buffer;
-        source.loop = true;
-        source.loopStart = LOOP_FROM;
-        source.loopEnd = LOOP_FROM + LOOP_SECONDS;
-        source.connect([songs, mid, high][i]);
-        source.start(at, LOOP_FROM);
-        return source;
-      });
-    }).catch(error => { console.warn(error); loading = false; });
+    try {
+      loops = await Promise.all(LAYERS.map(async layer => {
+        const reply = await load(`music/last_runner-${layer}.m4a`);
+        return decode(ctx ?? new Decoder(2, 1, 48000), await reply.arrayBuffer());
+      }));
+      if (ctx && !sources) startMusic();
+    } catch (error) { console.warn(error); }
+    loading = false;
+  }
+
+  /** Starts the three loops on the same sample, from the top. Returns when that is. */
+  function startMusic() {
+    for (const s of sources ?? []) s.stop();
+    const at = ctx.currentTime + 0.05;
+    sources = loops.map((buffer, i) => {
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      source.loopStart = LOOP_FROM;
+      source.loopEnd = LOOP_FROM + LOOP_SECONDS;
+      source.connect([songs, mid, high][i]);
+      source.start(at, LOOP_FROM);
+      return source;
+    });
+    return at;
   }
 
   const glide = (param, value, seconds) => param.setTargetAtTime(value, ctx.currentTime, seconds / 3);
@@ -109,7 +120,8 @@ export function createAudio() {
         mid.gain.value = 0;
         mid.connect(songs);
         applyMix();
-        startMusic();
+        if (loops) startMusic();
+        else loadMusic();
       }
       // iPhones also stop the sound for calls and alarms; the next tap brings it back.
       if (!resting && ctx.state !== 'running') ctx.resume().catch(() => {});
@@ -118,6 +130,31 @@ export function createAudio() {
     rest(on) {
       resting = on;
       if (ctx) (on ? ctx.suspend() : ctx.resume()).catch(() => {});
+    },
+    loadMusic,
+    /** Plays the music from the top for the intro: the drums come in after `drums` seconds and everything after
+     *  `peak`. False if it can't yet. */
+    startScore(drums, peak) {
+      if (!loops || ctx?.state !== 'running') return false;
+      scoreAt = startMusic();
+      for (const [layer, from] of [[mid, drums], [high, peak]]) {
+        layer.gain.cancelScheduledValues(0);
+        layer.gain.setValueAtTime(0, ctx.currentTime);
+        layer.gain.setValueAtTime(1, scoreAt + from - 0.01);
+      }
+      return true;
+    },
+    /** Seconds into the score, or null when it is not playing. */
+    get scoreTime() { return scoreAt === null ? null : Math.max(0, ctx.currentTime - scoreAt); },
+    /** Hands the music back to `setMood`. */
+    endScore() {
+      if (scoreAt === null) return;
+      scoreAt = null;
+      for (const layer of [mid, high]) {
+        const now = layer.gain.value;
+        layer.gain.cancelScheduledValues(0);
+        layer.gain.setValueAtTime(now, ctx.currentTime);
+      }
     },
     setSound(on) { soundOn = on; applyMix(); },
     setMusic(on) { musicOn = on; applyMix(); },

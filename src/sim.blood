@@ -138,11 +138,27 @@ pub struct Player {
     push_x: f32 = 0.0, push_z: f32 = 0.0, push_left: f32 = 0.0, quick: bool = false
 }
 
+/// What the page directs while the intro plays: no clock, no waves, and nobody wins or loses.
+pub struct Stage {
+    on: bool = false
+    /// How eager the errors are to reach the hero, and whether they strike.
+    pace: f32 = 1.0, fierce: bool = false
+    corruption: f32 = 0.0
+    /// The breaches that are open, one bit each.
+    open: u32 = 0
+    /// The heroes who are there but not in play. They stand where they are put.
+    cast: Vec<Player>
+}
+
+/// The most errors the intro can send.
+pub const STAGE_FOES: u64 = 36
+
 pub struct Game {
+    stage: Stage
     /// The map in play, its numbers and its camera.
     map: pipe.map.Map, feel: pipe.feel.Feel, cam: pipe.cam.Cam, calm: bool = false
     shot: pipe.cam.Shot = pipe.cam.Shot {}
-    /// Seconds since the neon title was switched on.
+    /// Seconds since the neon title was switched on. Below zero it stays dark.
     sign: f32 = 0.0
     /// Seconds left of slow motion, the breach in use and how many errors it still sends.
     slow: f32 = 0.0, mouth: u64 = 0, pack: u32 = 0
@@ -204,7 +220,7 @@ pub const EVENT_BREAK: u32 = 262144
 pub fn Game.new(seed: u32) -> Game {
     let g = Game {
         player: Player {}, foes: [], notes: [], fx: pipe.fx.Fx.new(seed ^ 0x5bd1_e995)
-        rng: pipe.rng.Rng.new(seed), held: Input {}
+        rng: pipe.rng.Rng.new(seed), held: Input {}, stage: Stage { cast: [] }
         map: pipe.map.Map.new(), feel: pipe.feel.Feel {}, cam: pipe.cam.Cam {}
     }
     g.fx.roof = pipe.fx.Roof { min_x: g.map.min_x, min_z: g.map.min_z, max_x: g.map.max_x, max_z: g.map.max_z }
@@ -221,12 +237,33 @@ priv fn Game.to_start(mut g: Game) {
 /// Puts a hero on their mark for a [[pipe.cam.Shot]], dropping in from above if `drop`.
 pub fn Game.place(mut g: Game, hero: Hero, x: f32, z: f32, aim: f32, drop: bool) {
     g.player = Player { hero, x, z, aim, y: if drop { 3.0 } else { 0.0 } }
-    if drop { g.begin(.Drop) }
+    g.action_wish = 0.0
+    g.rapid_wish = 0.0
+    g.swap_wish = 0.0
+    if drop {
+        g.events |= EVENT_SWAP
+        g.begin(.Drop)
+    }
+}
+
+/// Intro: an empty roof for the next shot, with no errors and nobody else on it.
+pub fn Game.set_stage(mut g: Game) {
+    g.stage = Stage { on: true, cast: [], corruption: g.stage.corruption }
+    g.foes.clear()
+    g.fx.clear()
+}
+
+/// Intro: sends in one error.
+pub fn Game.send(mut g: Game, kind: Kind, at: math.Vec3, throw: math.Vec3) {
+    if g.foes.len() >= STAGE_FOES { return }
+    g.next_id += 1
+    g.foes.push(Foe { kind, hp: kind.health(), full: kind.health(), id: g.next_id, x: at.x, y: at.y, z: at.z, vx: throw.x, vy: throw.y, vz: throw.z, rest: 0.3 })
 }
 
 /// Starts a fresh run.
 pub fn Game.start(mut g: Game) {
     g.shot = pipe.cam.Shot {}
+    g.stage = Stage { cast: [] }
     g.player = Player {}
     g.to_start()
     g.wave = 1
@@ -344,7 +381,7 @@ pub fn Game.tick(mut g: Game, frame: f32, input: Input) {
     g.held.x = x
     g.held.z = z
     g.fx.turn = g.cam.turn
-    g.sign += dt
+    if g.sign >= 0.0 { g.sign += dt }
     g.fx.settle(dt)
     let left = dt
     if g.slow > 0.0 {
@@ -399,11 +436,14 @@ priv fn Game.step(mut g: Game, dt: f32) {
     if g.phase is .Ready { g.step_player(dt) }
     if g.phase is .Playing {
         g.step_map(dt)
-        g.clock = std.f32.max(0.0, g.clock - dt)
-        g.spawn(dt)
+        if !g.stage.on {
+            g.clock = std.f32.max(0.0, g.clock - dt)
+            g.spawn(dt)
+        }
         g.step_player(dt)
         g.step_foes(dt)
-        if g.smashed >= wave_errors(g.wave) { g.finish(.Cleared) }
+        if g.stage.on {}
+        else if g.smashed >= wave_errors(g.wave) { g.finish(.Cleared) }
         else if g.clock <= 0.0 {
             g.clock = 0.0
             g.finish(.TimedOut)
@@ -428,6 +468,7 @@ priv fn Game.finish(mut g: Game, phase: Phase) {
 }
 
 priv fn Game.corruption_goal(g: Game) -> f32 {
+    if g.stage.on { return g.stage.corruption }
     match g.phase {
         .Ready => 0.3,
         .Cleared => 0.0,
@@ -480,6 +521,7 @@ priv fn Game.spawn(mut g: Game, dt: f32) {
 
 /// Whether errors are about to come out of this breach.
 pub fn Game.opening(g: Game, breach: u64) -> bool {
+    if g.stage.on { return g.stage.open >> breach.to_u32() & 1 == 1 }
     g.phase is .Playing && g.pack > 0 && g.mouth == breach && g.spawned < wave_errors(g.wave)
 }
 
@@ -512,7 +554,7 @@ priv fn Game.step_foes(mut g: Game, dt: f32) {
     let gone = WAVE_SECONDS - g.clock
     let max_attackers: u32 = if g.wave == 1 { 2 } else if g.wave < 6 { 3 } else { 4 }
     // Errors get faster within a wave, and from wave to wave.
-    let hurry = 1.0 + 0.3 * gone / WAVE_SECONDS + std.f32.min(0.8, 0.07 * g.wave.to_f32())
+    let hurry = (1.0 + 0.3 * gone / WAVE_SECONDS + std.f32.min(0.8, 0.07 * g.wave.to_f32())) * g.stage.pace
     for f in g.foes { if f.windup > 0.0 { attackers += 1 } }
     for i in 0..g.foes.len() {
         let f: Foe = g.foes[i]
@@ -547,7 +589,7 @@ priv fn Game.step_foes(mut g: Game, dt: f32) {
                 f.vx += wx * f.kind.speed() * hurry * dt * 9.0
                 f.vz += wz * f.kind.speed() * hurry * dt * 9.0
             }
-            if grounded && f.rest <= 0.0 && f.age > 0.8 && d < reach - 0.15 && attackers < max_attackers {
+            if (!g.stage.on || g.stage.fierce) && grounded && f.rest <= 0.0 && f.age > 0.8 && d < reach - 0.15 && attackers < max_attackers {
                 f.windup = 0.001
                 g.events |= EVENT_ALERT
                 attackers += 1

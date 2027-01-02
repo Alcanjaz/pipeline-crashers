@@ -29,8 +29,48 @@ pub fn shot(app: u64, ex: f32, ey: f32, ez: f32, fx: f32, fy: f32, fz: f32, fov:
 /// Puts a hero on their mark: 0 Lin, 1 Enforce, 2 Looker. `aim` is in radians from +Z towards +X.
 @export("pc_place")
 pub fn place(app: u64, hero: u32, x: f32, z: f32, aim: f32, drop: bool) {
-    let h: pipe.sim.Hero = match hero { 0 => .Lin, 1 => .Enforce, _ => .Looker }
-    std.hot.with_box_mut<App, ()>(app) { mut a => a.game.place(h, x, z, aim, drop) }
+    std.hot.with_box_mut<App, ()>(app) { mut a => a.game.place(hero_of(hero), x, z, aim, drop) }
+}
+
+priv fn hero_of(hero: u32) -> pipe.sim.Hero { match hero { 0 => .Lin, 1 => .Enforce, _ => .Looker } }
+
+/// Switches the neon title on, as if it had been lit for that many seconds. Below zero it goes dark.
+@export("pc_sign")
+pub fn sign(app: u64, seconds: f32) { std.hot.with_box_mut<App, ()>(app) { mut a => a.game.sign = seconds } }
+
+/// Intro: clears the roof for the next shot. The first one also starts a game for the heroes to act in.
+@export("pc_stage")
+pub fn stage(app: u64) {
+    std.hot.with_box_mut<App, ()>(app) { mut a =>
+        if !a.game.stage.on { a.game.start() }
+        a.game.set_stage()
+    }
+}
+
+/// Intro: how eager the errors are, whether they strike, how broken the picture is, and which breaches are open.
+@export("pc_stage_mood")
+pub fn stage_mood(app: u64, pace: f32, fierce: bool, corruption: f32, open: u32) {
+    std.hot.with_box_mut<App, ()>(app) { mut a =>
+        a.game.stage.pace = pace
+        a.game.stage.fierce = fierce
+        a.game.stage.corruption = corruption
+        a.game.stage.open = open
+        // The red lamp goes to the first of them.
+        for i in 0..6u32 { if open >> (5 - i) & 1 == 1 { a.game.mouth = (5 - i).to_u64() } }
+    }
+}
+
+/// Intro: a hero who is there but not in play.
+@export("pc_stage_join")
+pub fn stage_join(app: u64, hero: u32, x: f32, z: f32, aim: f32) {
+    std.hot.with_box_mut<App, ()>(app) { mut a => a.game.stage.cast.push(pipe.sim.Player { hero: hero_of(hero), x, z, aim }) }
+}
+
+/// Intro: sends in one error: 0 mite, 1 bug, 2 block, 3 smell.
+@export("pc_stage_send")
+pub fn stage_send(app: u64, kind: u32, x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32) {
+    let k: pipe.sim.Kind = match kind { 0 => .Mite, 1 => .Bug, 2 => .Block, _ => .Smell }
+    std.hot.with_box_mut<App, ()>(app) { mut a => a.game.send(k, math.Vec3.new(x, y, z), math.Vec3.new(vx, vy, vz)) }
 }
 
 /// Spends an earned upgrade: 0 cooldown, 1 damage, 2 hits. False if it can't be picked now.
@@ -130,6 +170,12 @@ pub fn frame(
         action: buttons & ACTION != 0, rapid: buttons & RAPID != 0, swap: buttons & SWAP != 0
     })
     a.scene.build(a.game, dt, aspect, calm)
+    for i in 0..a.game.stage.cast.len() {
+        let playing = a.game.player
+        a.game.player = a.game.stage.cast[i]
+        a.scene.put_other(a.game, i, dt)
+        a.game.player = playing
+    }
     let n: u64 = 0
     for i in 0..a.scene.lists.len() {
         let room = instances.len() - n
@@ -148,9 +194,12 @@ pub fn frame(
 pub fn bars(app: u64, mut out: [f32]) -> u32 {
     let .Some(a) = std.hot.try_box_take<App>(app) else { return 0 }
     defer { std.hot.box_put<App>(app, move a) }
-    out[0] = a.game.foes.len().to_f32()
+    // The intro can have more errors than there is room for, and shows no bars.
+    let shown = if a.game.stage.on { 0u64 } else { std.num.min(a.game.foes.len(), (out.len() - 1) / 6) }
+    out[0] = shown.to_f32()
     let n: u64 = 1
-    for f in a.game.foes {
+    for i in 0..shown {
+        let f: pipe.sim.Foe = a.game.foes[i]
         let cells: [f32; 6] = [f.id.to_f32(), f.x, f.y + 1.45 * f.kind.size(), f.z, f.hp / f.full, f.kind.size()]
         for c in cells {
             out[n] = c
@@ -171,14 +220,14 @@ pub fn status(app: u64, mut out: [f32]) -> u32 {
     // In a rampage the bar shows how close the damage is to its limit.
     let meter = if a.game.is_rampage() { (a.game.rampage_damage() - 1.0) / pipe.sim.RAMPAGE_DAMAGE_LIMIT }
         else { a.game.meter.to_f32() / pipe.sim.hits_to_earn(a.game.earned).to_f32() }
-    let cells: [f32; 23] = [
+    let cells: [f32; 25] = [
         phase, a.game.clock, a.game.errors_left().to_f32(), a.game.streak.to_f32(), a.game.best_streak.to_f32(),
         s.to_f32(), p.charges[s].to_f32(), a.game.max_charges(p.hero).to_f32(), a.game.reload_progress(p.hero),
         a.game.rapid_progress(p.hero), a.game.hits_taken.to_f32(), a.game.events.to_f32(),
         a.game.fx.live_particles().to_f32(), a.game.wave.to_f32(), meter, a.game.owed.to_f32(),
         a.game.boosts[0].to_f32(), a.game.boosts[1].to_f32(), a.game.boosts[2].to_f32(), a.game.total_smashed.to_f32(),
         if a.game.is_rampage() { 1.0 } else { 0.0 }, pipe.sim.LEVEL_CAP.to_f32(),
-        a.game.rampage_damage(),
+        a.game.rampage_damage(), p.x, p.z,
     ]
     a.game.events = 0
     for i in 0..cells.len() { out[i] = cells[i] }

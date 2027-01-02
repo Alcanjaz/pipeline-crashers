@@ -1,0 +1,37 @@
+/* The intro. See intro.js. */
+#film { display: none; }
+[data-phase=intro]:not(:has(#paused:not([hidden]))) #film { display: block; }
+/* Black bars, as in a film. The picture goes on behind them. */
+#film::before, #film::after { content: ""; position: fixed; inset: 0 0 auto; height: 8vh; background: #000; pointer-events: none; }
+#film::after { inset: auto 0 0; }
+[data-black] #film::before { height: 100vh; }
+#say {
+  position: fixed;
+  z-index: 1;
+  inset: auto 4vw calc(8vh + 5vh);
+  margin: 0;
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+}
+#say.line { font-size: min(11vh, 6.4vw); line-height: 1.05; }
+#say.name { inset: auto 6vw calc(8vh + 4vh); font-size: min(25vh, 13vw); line-height: .95; text-align: left; }
+[data-black] #say { bottom: 50vh; translate: 0 50%; }
+#say.in { opacity: 1; animation: say-in .3s ease-out; }
+@keyframes say-in { from { opacity: 0; } }
+body:not(:has(#calm:checked)) #say.in { animation: say-on .34s linear; }
+@keyframes say-on { 0% { opacity: 0; } 12% { opacity: .9; } 30% { opacity: .15; } 48% { opacity: 1; } 66% { opacity: .4; } 100% { opacity: 1; } }
+#skip {
+  position: fixed;
+  z-index: 2;
+  top: calc(8vh + 4px);
+  right: calc(var(--side-r) - 12px);
+  min-width: 64px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  font: 600 16px/1 system-ui, sans-serif;
+  text-align: right;
+  text-shadow: 0 1px 3px #000, 0 0 10px #000;
+}

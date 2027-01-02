@@ -7,6 +7,8 @@ import { createGeneral, clearedLine, LOST_LINE } from './general.js';
 import { createEdges } from './edges.js';
 import { createTitle } from './title.js';
 import { neon } from './neon.js';
+import { createIntro } from './intro.js';
+import { createLessons } from './lessons.js';
 
 const MAX_INSTANCES = 5000;
 const INSTANCE_FLOATS = 16;
@@ -15,7 +17,7 @@ const CAMERA_FLOATS = 40;
 const BAR_FLOATS = 1 + 24 * 6;
 // The order of the numbers from `pc_status` in src/browser.blood.
 const HUD = ['phase', 'clock', 'errors', 'streak', 'bestStreak', 'hero', 'charges', 'maxCharges', 'reload', 'rapid', 'hits', 'events', 'particles', 'wave', 'meter', 'owed', 'cooldown', 'damage', 'moreHits', 'smashed',
-  'rampage', 'cap', 'rampageDamage'];
+  'rampage', 'cap', 'rampageDamage', 'x', 'z'];
 const MAX_NOTES = 8, NOTE_FLOATS = 5;
 const PLAYING = 1, CLEARED = 2, TIMED_OUT = 3;
 const HURT = 2, SLAM = 4;
@@ -84,6 +86,15 @@ async function loadGame() {
     },
     /** Aims the camera from here until the next run. */
     shot: (eye, focus, fov) => wasm.pc_shot(app, ...eye, ...focus, fov),
+    /** Switches the neon title on, as if lit for that many seconds. Below zero it is dark. */
+    sign: seconds => wasm.pc_sign(app, seconds),
+    // What the intro directs with.
+    stage: {
+      clear: () => wasm.pc_stage(app),
+      mood: (pace, fierce, corruption, open) => wasm.pc_stage_mood(app, pace, fierce ? 1 : 0, corruption, open),
+      join: (hero, x, z, aim) => wasm.pc_stage_join(app, hero, x, z, aim),
+      send: (kind, at, throwing) => wasm.pc_stage_send(app, kind, ...at, ...throwing),
+    },
     place: (hero, x, z, aim, drop) => wasm.pc_place(app, hero, x, z, aim, drop ? 1 : 0),
     nextWave: () => !!wasm.pc_next_wave(app),
     frame(dt, input, aspect, calm) {
@@ -297,6 +308,22 @@ function showNotes(notes, camera) {
   }
 }
 
+// The controls are taught in the first run on this device, and never again once each has been used.
+let lessons = null;
+try {
+  if (localStorage.getItem('controls-learnt') !== '1') lessons = createLessons({
+    touch: touch.matches,
+    show(text = '', button = '') {
+      $('lesson').textContent = text;
+      for (const b of $('pad').children) b.classList.toggle('taught', b.id === button);
+    },
+    onDone() {
+      lessons = null;
+      localStorage.setItem('controls-learnt', '1');
+    },
+  });
+} catch { /* private mode: no storage, so it would teach them on every visit */ }
+
 let raging = false;
 function fight(wave) {
   input.release();
@@ -322,7 +349,18 @@ function goFullScreen() {
       .then(() => screen.orientation?.lock?.('landscape')).catch(() => {});
   }
 }
-onTap($('play'), play);
+
+// The intro plays on this device's first run. It waits for a tap because browsers allow no sound before one.
+let introSeen = false;
+try { introSeen = localStorage.getItem('intro-2-seen') === '1'; } catch { /* private mode */ }
+$('watch').hidden = !introSeen;
+function watchIntro() {
+  audio.wake();
+  goFullScreen();
+  intro.start();
+}
+onTap($('play'), () => { if (introSeen) play(); else watchIntro(); });
+onTap($('watch'), watchIntro);
 onTap($('again'), play);
 
 const cards = [...document.querySelectorAll('[data-boost]')];
@@ -412,6 +450,28 @@ function showStats(now, ms, work, frame) {
   window.pipeCrashersAudio = audio;
 }
 
+const intro = createIntro({
+  game, audio, input, calm,
+  draw(frame, close) {
+    bars.update(frame.bars, 0);
+    renderer.edge = close ? 0.35 : 1;
+    renderer.setSign(...signFor(frame.status, frame.camera[19]));
+    renderer.render(frame.instances, frame.ranges, frame.camera, calm.checked, bars);
+    audio.react(frame.status.events, 0);
+    game.notes();
+  },
+  onDone() {
+    introSeen = true;
+    try { localStorage.setItem('intro-2-seen', '1'); } catch { /* private mode */ }
+    $('watch').hidden = false;
+    lastMood = -1;
+    game.start();
+    fight(1);
+  },
+});
+audio.loadMusic();
+if (!introSeen) intro.prepare();
+
 const IDLE = { x: 0, z: 0, buttons: 0 };
 let lastSecond = 0;
 let lastMood = -1;
@@ -420,17 +480,19 @@ function tick(now) {
   requestAnimationFrame(tick);
   const ms = now - last;
   // Never faster than 60 a second, even on a 120 Hz screen, and half that behind a menu.
-  const resting = body.dataset.phase !== 'play';
+  const resting = body.dataset.phase !== 'play' && !intro.running;
   if (ms < 1000 / (resting ? 30 : 60) - 4) return;
   last = now;
   if (paused || sideways.matches) return;
   time += Math.min(ms, 50) / 1000;
   const began = performance.now();
+  if (intro.running) return intro.tick(Math.min(ms, 100) / 1000, aspect);
   const playing = body.dataset.phase === 'play';
   const onTitle = body.dataset.phase === 'menu' && !$('title-card').hidden;
   if (onTitle) title.frame(Math.min(ms, 50) / 1000, aspect, calm.checked);
   // A long stall slows the game down instead of skipping ahead.
-  const frame = game.frame(Math.min(ms, 50) / 1000, playing && !moveOnAt ? input.read() : IDLE, aspect, calm.checked);
+  const held = playing && !moveOnAt ? input.read() : IDLE;
+  const frame = game.frame(Math.min(ms, 50) / 1000, held, aspect, calm.checked);
   const s = status = frame.status;
   bars.update(frame.bars, Math.min(ms, 50) / 1000);
   renderer.edge = onTitle ? 0.35 : 1;
@@ -443,6 +505,7 @@ function tick(now) {
     updateHud(s);
     showNotes(notes, view);
     edges.show(view, spots);
+    if (s.phase === PLAYING) lessons?.update(Math.min(ms, 50) / 1000, s, held.buttons); else lessons?.hide();
     if (s.phase === PLAYING && !!s.rampage !== raging) {
       raging = !!s.rampage;
       if (raging) {
