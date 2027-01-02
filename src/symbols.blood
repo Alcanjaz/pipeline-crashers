@@ -21,7 +21,7 @@ priv fn shade(i: u32, hero: u32) -> pipe.fx.Tint {
 /// Throws a word whole. Its letters go one after the other. `like` is one letter's worth of settings.
 pub fn word(mut fx: pipe.fx.Fx, text: str, like: pipe.fx.Symbol) {
     for i in 0..text.len() {
-        let pos = math.Vec3.new(like.pos.x + i.to_f32() * like.size * ADVANCE, like.pos.y, like.pos.z)
+        let pos = fx.beside(like.pos, i.to_f32() * like.size * ADVANCE, 0.0)
         fx.symbol(pipe.fx.Symbol { pos, life: like.life + i.to_f32() * 0.03, code: text.byte(i).to_u32(), ..like })
     }
 }
@@ -29,7 +29,7 @@ pub fn word(mut fx: pipe.fx.Fx, text: str, like: pipe.fx.Symbol) {
 /// The same, with the middle of the word at `like.pos`.
 priv fn word_around(mut fx: pipe.fx.Fx, text: str, like: pipe.fx.Symbol) {
     let half = text.len().to_f32() * like.size * ADVANCE * 0.5
-    word(mut fx, text, pipe.fx.Symbol { pos: math.Vec3.new(like.pos.x - half, like.pos.y, like.pos.z), ..like })
+    word(mut fx, text, pipe.fx.Symbol { pos: fx.beside(like.pos, -half, 0.0), ..like })
 }
 
 /// How far apart to put letters of a line that runs the way `aim` points, so the raised
@@ -62,7 +62,7 @@ pub fn slash(mut fx: pipe.fx.Fx, x: f32, z: f32, aim: f32, side: f32, slope: f32
         let life = fx.rng.range(0.2, 0.42) * big
         let thick = 0.55 + 0.45 * std.f32.sin(u * std.f32.PI)
         fx.symbol(pipe.fx.Symbol {
-            pos: math.Vec3.new(x + sa * r, 1.55 + slope * across + fx.rng.range(-0.12, 0.12), z + ca * r * 0.8 + IN_FRONT)
+            pos: fx.beside(math.Vec3.new(x + sa * r, 1.55 + slope * across + fx.rng.range(-0.12, 0.12), z + ca * r * 0.8), 0.0, IN_FRONT)
             vel: math.Vec3.new(ca * along + sa * out, fx.rng.range(-1.0, 2.5), -sa * along + ca * out)
             size: fx.rng.range(0.32, 0.6) * thick * big * k, life, span: life, wait: u * 0.05
             drag: 6.0, fall: 6.0, seed: i + beat * 29, tint: shade(i, LIN)
@@ -73,7 +73,7 @@ pub fn slash(mut fx: pipe.fx.Fx, x: f32, z: f32, aim: f32, side: f32, slope: f32
     let v: f32 = if last { 15.0 } else { 9.0 }
     let life: f32 = if last { 0.7 } else { 0.34 }
     word_around(mut fx, if last { "--fix" } else { words[(beat % 4).to_u64()] }, pipe.fx.Symbol {
-        pos: math.Vec3.new(x + ux * 2.0, if last { 2.0 } else { 2.0 + (beat % 3).to_f32() * 0.28 }, z + uz * 2.0 + IN_FRONT)
+        pos: fx.beside(math.Vec3.new(x + ux * 2.0, if last { 2.0 } else { 2.0 + (beat % 3).to_f32() * 0.28 }, z + uz * 2.0), 0.0, IN_FRONT)
         vel: math.Vec3.new(ux * v, if last { 0.9 } else { 1.6 }, uz * v), size: (if last { 1.0 } else { 0.5 }) * k, life, span: life, wait: 0.03
         drag: 5.0, seed: beat, tint: if last { pipe.fx.Tint.hex(BONE, 1.15) } else { pipe.fx.Tint.hex(LIN, 1.25) }
     })
@@ -87,13 +87,13 @@ pub fn dash(mut fx: pipe.fx.Fx, from: math.Vec2, to: math.Vec2, seconds: f32, k:
     let (ux, uz) = std.f32.sin_cos(aim)
     let text = "lint --fix: 0 problems left"
     let size = 0.52 * k
-    let gap = std.f32.max(spacing(aim, size), reach / text.len().to_f32())
+    let gap = std.f32.max(spacing(aim - fx.turn, size), reach / text.len().to_f32())
     let shown = std.num.min(text.len(), (reach / gap).to_u64())
-    let back = reads_back(aim)
+    let back = reads_back(aim - fx.turn)
     for i in 0..shown {
         let d = (i.to_f32() + 0.5) * gap
         fx.symbol(pipe.fx.Symbol {
-            pos: math.Vec3.new(from.x + ux * d, 1.75, from.y + uz * d + IN_FRONT), vel: math.Vec3.new(ux * 1.6, 0.35, uz * 1.6)
+            pos: fx.beside(math.Vec3.new(from.x + ux * d, 1.75, from.y + uz * d), 0.0, IN_FRONT), vel: math.Vec3.new(ux * 1.6, 0.35, uz * 1.6)
             size, life: 0.75, span: 0.75, wait: d / reach * seconds, drag: 3.0, seed: i.to_u32()
             tint: pipe.fx.Tint.hex(BONE, 1.15), code: text.byte(if back { shown - 1 - i } else { i }).to_u32()
         })
@@ -104,7 +104,7 @@ pub fn dash(mut fx: pipe.fx.Fx, from: math.Vec2, to: math.Vec2, seconds: f32, k:
         let v = fx.rng.range(2.0, 13.0)
         let life = fx.rng.range(0.2, 0.55)
         fx.symbol(pipe.fx.Symbol {
-            pos: math.Vec3.new(from.x + ux * reach * u + uz * side, fx.rng.range(0.2, 2.2), from.y + uz * reach * u - ux * side + IN_FRONT)
+            pos: fx.beside(math.Vec3.new(from.x + ux * reach * u + uz * side, fx.rng.range(0.2, 2.2), from.y + uz * reach * u - ux * side), 0.0, IN_FRONT)
             vel: math.Vec3.new(ux * v + uz * side * 5.0, fx.rng.range(-1.0, 3.0), uz * v - ux * side * 5.0)
             size: fx.rng.range(0.24, 0.46) * k, life, span: life, wait: u * seconds, drag: 5.0, fall: 5.0, seed: i, tint: shade(i, LIN)
         })
@@ -119,7 +119,7 @@ pub fn blast(mut fx: pipe.fx.Fx, x: f32, z: f32, aim: f32, reach: f32, k: f32) {
         let v = fx.rng.range(4.0, 26.0)
         let life = fx.rng.range(0.25, 0.7)
         fx.symbol(pipe.fx.Symbol {
-            pos: math.Vec3.new(x + ux * 1.8, 1.8, z + uz * 1.8 + IN_FRONT), vel: math.Vec3.new(sa * v, fx.rng.range(-3.0, 5.0), ca * v)
+            pos: fx.beside(math.Vec3.new(x + ux * 1.8, 1.8, z + uz * 1.8), 0.0, IN_FRONT), vel: math.Vec3.new(sa * v, fx.rng.range(-3.0, 5.0), ca * v)
             size: fx.rng.range(0.22, 0.48) * k, life, span: life, drag: 4.5, fall: 7.0, seed: i, tint: shade(i, LOOKER)
         })
     }
@@ -135,7 +135,7 @@ pub fn blast(mut fx: pipe.fx.Fx, x: f32, z: f32, aim: f32, reach: f32, k: f32) {
     }
     // The burnt line stops at the edge of the roof.
     let far = reach
-    while far > 2.5 && (std.f32.abs(x + ux * far) > pipe.room.HALF_WIDTH || z + uz * far > pipe.room.NEAR_Z || z + uz * far < pipe.room.FAR_Z) { far -= 0.25 }
+    while fx.turn == 0.0 && x < 100.0 && far > 2.5 && (std.f32.abs(x + ux * far) > pipe.room.HALF_WIDTH || z + uz * far > pipe.room.NEAR_Z || z + uz * far < pipe.room.FAR_Z) { far -= 0.25 }
     let middle = (1.6 + far) * 0.5
     let size = 0.42 * k
     fx.scorch(pipe.fx.Scorch {
@@ -153,7 +153,7 @@ pub fn blast_spray(mut fx: pipe.fx.Fx, x: f32, z: f32, aim: f32, reach: f32, bea
         let v = fx.rng.range(3.0, 12.0)
         let life = fx.rng.range(0.25, 0.6)
         fx.symbol(pipe.fx.Symbol {
-            pos: math.Vec3.new(x + ux * d, fx.rng.range(1.4, 2.1), z + uz * d + IN_FRONT), vel: math.Vec3.new(ux * v + uz * side, fx.rng.range(-1.0, 6.0), uz * v - ux * side)
+            pos: fx.beside(math.Vec3.new(x + ux * d, fx.rng.range(1.4, 2.1), z + uz * d), 0.0, IN_FRONT), vel: math.Vec3.new(ux * v + uz * side, fx.rng.range(-1.0, 6.0), uz * v - ux * side)
             size: fx.rng.range(0.2, 0.42) * k, life, span: life, drag: 4.5, fall: 9.0, seed: i + beat * 23, tint: shade(i, LOOKER)
         })
     }
@@ -197,12 +197,12 @@ pub fn takeoff(mut fx: pipe.fx.Fx, x: f32, z: f32, k: f32) {
         let v = fx.rng.range(4.0, 13.0)
         let life = fx.rng.range(0.25, 0.55)
         fx.symbol(pipe.fx.Symbol {
-            pos: math.Vec3.new(x + sa * 0.6, 0.35, z + ca * 0.6 + IN_FRONT), vel: math.Vec3.new(sa * v, fx.rng.range(0.0, 3.0), ca * v)
+            pos: fx.beside(math.Vec3.new(x + sa * 0.6, 0.35, z + ca * 0.6), 0.0, IN_FRONT), vel: math.Vec3.new(sa * v, fx.rng.range(0.0, 3.0), ca * v)
             size: fx.rng.range(0.24, 0.46) * k, life, span: life, drag: 5.0, fall: 6.0, seed: i, tint: shade(i, ENFORCE)
         })
     }
     word_around(mut fx, "assert", pipe.fx.Symbol {
-        pos: math.Vec3.new(x, 0.9, z + IN_FRONT), vel: math.Vec3.new(0.0, 0.6, 0.0), size: 0.55 * k, life: 0.55, span: 0.55
+        pos: fx.beside(math.Vec3.new(x, 0.9, z), 0.0, IN_FRONT), vel: math.Vec3.new(0.0, 0.6, 0.0), size: 0.55 * k, life: 0.55, span: 0.55
         drag: 1.0, seed: 5, tint: pipe.fx.Tint.hex(BONE, 1.1)
     })
 }
@@ -224,7 +224,7 @@ pub fn slam(mut fx: pipe.fx.Fx, x: f32, z: f32, k: f32) {
     for w in 0..6u32 {
         let (sa, ca) = std.f32.sin_cos((w.to_f32() + 0.5) / 6.0 * std.f32.TAU)
         word_around(mut fx, words[w.to_u64()], pipe.fx.Symbol {
-            pos: math.Vec3.new(x + sa * 1.7, 1.2, z + ca * 1.5 + IN_FRONT), vel: math.Vec3.new(sa * 13.0, 1.6, ca * 11.0)
+            pos: fx.beside(math.Vec3.new(x + sa * 1.7, 1.2, z + ca * 1.5), 0.0, IN_FRONT), vel: math.Vec3.new(sa * 13.0, 1.6, ca * 11.0)
             size: 0.5 * k, life: 0.7, span: 0.7, drag: 5.0, seed: w, tint: if w % 2 == 0 { pipe.fx.Tint.hex(BONE, 1.0) } else { pipe.fx.Tint.hex(ENFORCE, 1.15) }
         })
     }

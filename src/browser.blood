@@ -12,6 +12,12 @@ pub fn open(seed: u32) -> u64 {
     std.hot.box_new<App>(App { game: pipe.sim.Game.new(seed), scene: pipe.scene.Scene.new() })
 }
 
+/// Prototype: picks today's room or the new map.
+@export("pc_today")
+pub fn today(app: u64, on: bool) {
+    std.hot.with_box_mut<App, ()>(app) { mut a => a.game.try_map(if on { .Today } else { .Plaza }) }
+}
+
 @export("pc_start")
 pub fn start(app: u64) {
     std.hot.with_box_mut<App, ()>(app) { mut a => a.game.start() }
@@ -168,6 +174,7 @@ pub fn frame(
 ) -> u32 {
     let .Some(a) = std.hot.try_box_take<App>(app) else { return 0 }
     defer { std.hot.box_put<App>(app, move a) }
+    a.game.calm = calm
     a.game.tick(dt, pipe.sim.Input {
         x: stick_x, z: stick_z
         action: buttons & ACTION != 0, rapid: buttons & RAPID != 0, swap: buttons & SWAP != 0

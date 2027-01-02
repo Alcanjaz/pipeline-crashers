@@ -316,3 +316,74 @@ A clumsy bot, so only a hint. Measured before the look and hit feel were merged.
 - Nothing announces that properties become random at wave 14.
 - The frame rate on a phone with many shields was not measured.
 - No tests cover the new rules yet. The bot in `src/sim_tests.blood` learned to swap for a property, and one cooldown check changed with the new way of counting waits.
+
+# Prototype: the map and the camera
+
+## Question
+
+Which map, movement and camera make the game feel like a real hack and slash?
+
+## Answer
+
+One wide arena where errors come from every side, with a low, panoramic camera behind the hero that turns with the fight. It looks far ahead, so the map stays in view while fighting. Lin slides from error to error, and every hero can attack straight out of a dash, a jump landing or a blink.
+
+How the owner got there:
+
+1. Three grey maps were built: one wide arena seen from above, a chain of arenas that lock until cleared, and an open loop of plazas with the camera low behind the hero. The owner went for the arena, "but not that entirely", and sent pictures of Marvel Future Fight and Space Marine 2: a camera that shows more of the map while fighting.
+2. Three cameras were built on a larger arena: panoramic and always facing the same way, panoramic and turning, and over the shoulder. The owner preferred the turning one "a lot".
+3. The owner set its numbers with sliders and called it settled. They like the arena as it is.
+
+It is all grey blocks on purpose. The light of the grey map is in `web/greybox.js`. `?variant=today` shows the room as it was.
+
+## Values the owner chose
+
+They live in `of` in `src/feel.blood`.
+
+| What | Value |
+|---|---|
+| Camera distance, behind the point it follows | 8.4 m |
+| Camera height | 4.30 m |
+| Angle down | 13.5° (looks at a point 1.25 m high, 4.304 m past the one it follows) |
+| View, top to bottom | 59° |
+| Top turning speed | 1.70 radians a second |
+| Catches up, and in a dash | 6.0 and 4.4 a second |
+| Backs off for a wide crowd | up to 22% |
+| Moves in on big hits / widens on dashes | 14% / 10% |
+| Hero speed | 1.25× (Lin 8.75, Enforce 5.75, Looker 4.25 m/s) |
+| Least speed while attacking | 0.70× |
+| Lin's speed after a dash | 7.0 m/s |
+| Lin slides to an error, at most | 3.2 m |
+| An early press counts for | 0.30 s |
+
+## Values the owner did not tune
+
+Set by the agent and played as they are. The owner likes the arena:
+
+| What | Value |
+|---|---|
+| Looks ahead of a running hero | 0.8 m |
+| Leans to the crowd | 16% of the way to its middle |
+| Attacks look for an error | Lin 5.2 m, Enforce 6 m, Looker 10 m away, 1.0 radian to each side |
+| Slow motion on the last error of a wave | 0.45 s at 0.3 speed |
+| Attack out of a dash / landing / blink | after 0.15 s / 0.05 s after landing / 0.11 s |
+| Looker's charge after a blink | 0.16 s instead of 0.38 s |
+| Arena | 46 × 36 m, a pillar in the middle, four more, eight low covers, six breaches |
+
+## How it works
+
+- **Camera** (`src/cam.blood`): running sideways brings it round. With errors within 9.5 m it turns towards the crowd instead, once its middle is more than 0.35 radians off. The stick always goes the way the camera looks.
+- **Walls** (`src/map.blood`): errors walk straight at the hero when nothing is in the way, and otherwise follow a map of steps that is redone five times a second. Attacks don't go through walls, but do go over low cover. Dashes, jumps and blinks cross low cover and always end on free floor. Anything tall between the camera and the hero sinks.
+- **Attacks** (`src/sim.blood`): with the stick at rest, attacks turn to the nearest error. The rapid move can now also interrupt Looker's charge.
+- **Errors** come in packs of four from one breach, mostly from ahead. Red arrows at the edge of the screen point to the ones out of view.
+- **Clock:** unchanged. Errors come to the hero, so no time is lost walking.
+- **Reduce flashing and shake** halves the turning, and turns off the slow motion, the moves in and the widening.
+- Damage, shields, the rampage, cooldowns and the cost of a hit are unchanged.
+
+## Watch out for in the final build
+
+- The owner played it on their phone and it works for them. The frame rate itself was not measured, and the realistic look will make it heavier.
+- A test bot got to wave 4 here, the same as in the old room, so the balance looks close. That was one run each, so only a hint.
+- The intro's shots and its text on the floor are made for the old room. The intro is skipped here, since a new one is planned.
+- The lights, the breach lamp, the fog and the wall in `web/shaders.js` and `src/fx.blood` are in fixed places for the old room. The grey arena sits 200 m away from them.
+- Heroes are now seen mostly from behind, and the horizon is always in view.
+- No tests cover the new map, camera or chaining.

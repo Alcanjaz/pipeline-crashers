@@ -5,6 +5,7 @@ import { createAudio } from './audio.js';
 import { createBars } from './bars.js';
 import { createGeneral, clearedLine, LOST_LINE } from './general.js';
 import { createIntro } from './intro.js';
+import { createEdges, today } from './greybox.js';
 
 const MAX_INSTANCES = 5000;
 const INSTANCE_FLOATS = 16;
@@ -63,6 +64,7 @@ async function loadGame() {
   };
 
   const app = wasm.pc_open(Number(query.get('seed')) || (Math.random() * 2 ** 31) >>> 0);
+  wasm.pc_today(app, today ? 1 : 0);
   const instanceFloats = MAX_INSTANCES * INSTANCE_FLOATS;
   const instanceAt = alloc(instanceFloats), rangeAt = alloc(MODELS * 2);
   const cameraAt = alloc(CAMERA_FLOATS), statusAt = alloc(HUD.length), barAt = alloc(BAR_FLOATS);
@@ -210,6 +212,7 @@ fit();
 
 const audio = createAudio();
 const bars = createBars();
+const edges = today ? null : createEdges();
 
 /** A tick box that is remembered on this device. */
 function setting(id, fallback, apply) {
@@ -324,7 +327,9 @@ function goFullScreen() {
 // The intro plays on this device's first run. It waits for a tap because browsers allow no sound before one.
 let introSeen = false;
 try { introSeen = localStorage.getItem('intro-seen') === '1'; } catch { /* private mode */ }
-$('watch').hidden = !introSeen;
+// Prototype: the intro's shots don't fit the grey map.
+if (!today) introSeen = true;
+$('watch').hidden = !introSeen || !today;
 onTap($('play'), () => { if (introSeen) play(); else watchIntro(); });
 onTap($('watch'), watchIntro);
 onTap($('again'), play);
@@ -458,11 +463,13 @@ function tick(now) {
   bars.update(frame.bars, Math.min(ms, 50) / 1000);
   renderer.setSign(...signFor(s, frame.camera[19]));
   renderer.render(frame.instances, frame.ranges, frame.camera, calm.checked, bars);
+  const spots = frame.bars.slice(), view = frame.camera.slice();
   audio.react(s.events, s.streak);
   const notes = game.notes();
   if (playing) {
     updateHud(s);
-    showNotes(notes, frame.camera);
+    showNotes(notes, view);
+    edges?.show(view, spots);
     if (s.phase === PLAYING && !!s.rampage !== raging) {
       raging = !!s.rampage;
       if (raging) {

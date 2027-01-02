@@ -69,6 +69,8 @@ pub struct Fx {
     symbols: Vec<Symbol>, next_symbol: u64 = 0, scorches: Vec<Scorch>
     /// How far the camera is thrown by a shot.
     kick: math.Vec2
+    /// Prototype: which way the camera is turned, so symbols and words face it.
+    turn: f32 = 0.0
     next_chunk: u64 = 0, next_spark: u64 = 0
     /// 0 to 1. The camera moves with its square, so small hits stay small.
     shake: f32 = 0.0
@@ -84,6 +86,12 @@ pub fn Fx.new(seed: u32) -> Fx {
         symbols: [], scorches: [], kick: math.Vec2.new(0.0, 0.0)
         blast: math.Vec3.ZERO, blast_tint: Tint { r: 1.0, g: 1.0, b: 1.0 }
     }
+}
+
+/// Prototype: moves a point `right` and `near` as the camera sees it.
+pub fn Fx.beside(fx: Fx, p: math.Vec3, right: f32, near: f32) -> math.Vec3 {
+    let (s, c) = std.f32.sin_cos(fx.turn)
+    math.Vec3.new(p.x + right * c + near * s, p.y, p.z + near * c - right * s)
 }
 
 pub fn Fx.clear(mut fx: Fx) {

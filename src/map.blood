@@ -1,0 +1,272 @@
+/// The grey arena of the map and camera prototype: walls, cover, breaches, and the way round them.
+/// See "The map and the camera" in PROTOTYPE.md.
+namespace pipe.map
+
+@derive(Copy, Eq) pub enum Variant { Today, Plaza }
+
+/// It sits far from today's room, so its fixed lights and wall don't reach it.
+pub const OX: f32 = 200.0
+pub const OZ: f32 = 200.0
+priv const CELL: f32 = 1.0
+priv const FAR: u32 = 1_000_000
+
+/// A grey box. `far` ones are only scenery.
+///  `low` ones can be crossed by a dash, a jump or a blink.
+@derive(Copy)
+pub struct Block { x: f32, z: f32, hw: f32, hd: f32, h: f32, low: bool = false, sink: f32 = 0.0, far: bool = false }
+
+/// Where errors come out, and which way they are thrown.
+@derive(Copy)
+pub struct Breach { x: f32, z: f32, ux: f32, uz: f32 }
+
+/// A piece of floor.
+@derive(Copy)
+pub struct Area { x: f32, z: f32, hw: f32, hd: f32 }
+
+pub struct Map {
+    variant: Variant = .Today
+    blocks: Vec<Block>, breaches: Vec<Breach>, floors: Vec<Area>
+    min_x: f32 = 0.0, min_z: f32 = 0.0, max_x: f32 = 0.0, max_z: f32 = 0.0
+    start_x: f32 = 0.0, start_z: f32 = 0.0
+    /// Walking distance to the hero, cell by cell.
+    cols: u64 = 0, rows: u64 = 0, open: Vec<bool>, steps: Vec<u32>, flow_wait: f32 = 0.0
+}
+
+pub fn Map.new(variant: Variant) -> Map {
+    let m = Map { variant, blocks: [], breaches: [], floors: [], open: [], steps: [] }
+    m.build()
+    m
+}
+
+pub fn Map.is_today(m: Map) -> bool { m.variant is .Today }
+
+priv fn Map.wall(mut m: Map, x0: f32, x1: f32, z0: f32, z1: f32, h: f32) {
+    m.blocks.push(Block { x: OX + (x0 + x1) * 0.5, z: OZ + (z0 + z1) * 0.5, hw: (x1 - x0) * 0.5, hd: (z1 - z0) * 0.5, h })
+}
+priv fn Map.cover(mut m: Map, x: f32, z: f32, w: f32, d: f32) {
+    m.blocks.push(Block { x: OX + x, z: OZ + z, hw: w * 0.5, hd: d * 0.5, h: 0.85, low: true })
+}
+priv fn Map.pillar(mut m: Map, x: f32, z: f32, w: f32) { m.wall(x - w * 0.5, x + w * 0.5, z - w * 0.5, z + w * 0.5, 2.8) }
+priv fn Map.breach(mut m: Map, x: f32, z: f32, ux: f32, uz: f32) {
+    m.breaches.push(Breach { x: OX + x, z: OZ + z, ux, uz })
+}
+priv fn Map.floor(mut m: Map, x0: f32, x1: f32, z0: f32, z1: f32) {
+    m.floors.push(Area { x: OX + (x0 + x1) * 0.5, z: OZ + (z0 + z1) * 0.5, hw: (x1 - x0) * 0.5, hd: (z1 - z0) * 0.5 })
+}
+priv fn Map.bounds(mut m: Map, x0: f32, x1: f32, z0: f32, z1: f32) {
+    m.min_x = OX + x0
+    m.max_x = OX + x1
+    m.min_z = OZ + z0
+    m.max_z = OZ + z1
+}
+
+priv fn Map.build(mut m: Map) {
+    m.blocks.clear()
+    m.breaches.clear()
+    m.floors.clear()
+    match m.variant {
+        .Today => {},
+        .Plaza => m.build_plaza(),
+    }
+    m.survey()
+}
+
+/// One wide arena with low edges, so a low camera sees far past it.
+priv fn Map.build_plaza(mut m: Map) {
+    m.bounds(-23.0, 23.0, -18.0, 18.0)
+    m.floor(-23.0, 23.0, -18.0, 18.0)
+    m.start_x = OX
+    m.start_z = OZ + 7.0
+    for side in 0..2u32 {
+        let s: f32 = if side == 0 { -1.0 } else { 1.0 }
+        m.wall(-24.0, 24.0, s * 18.5 - 0.5, s * 18.5 + 0.5, 0.8)
+        m.wall(s * 23.5 - 0.5, s * 23.5 + 0.5, -18.0, 18.0, 0.8)
+        // Posts along the edge: passing them shows the speed.
+        for i in 0..8u32 { m.pillar(i.to_f32() * 6.7 - 23.45, s * 18.6, 1.1) }
+        for i in 0..5u32 { m.pillar(s * 23.6, i.to_f32() * 6.2 - 12.4, 1.1) }
+        m.cover(s * 8.0, -6.0, 4.0, 1.2)
+        m.cover(s * 14.5, 3.0, 1.2, 4.0)
+        m.cover(s * 7.0, 11.0, 3.6, 1.2)
+        m.cover(s * 16.5, -11.5, 3.6, 1.2)
+        m.pillar(s * 11.0, -12.5, 1.8)
+        m.pillar(s * 17.0, 10.5, 1.8)
+        m.breach(s * 9.0, -17.3, 0.0, 1.0)
+        m.breach(s * 22.3, -4.0, -s, 0.0)
+        m.breach(s * 12.0, 17.3, 0.0, -1.0)
+    }
+    m.pillar(0.0, -3.0, 2.4)
+    // A city of blocks all round, so turning and running can be read against it.
+    for i in 0..44u32 {
+        let (s, c) = std.f32.sin_cos(i.to_f32() / 44.0 * std.f32.TAU)
+        let k = (i * 7 + i / 3) % 5
+        let out = 46.0 + k.to_f32() * 5.0
+        let w = 2.6 + ((i * 3) % 4).to_f32() * 0.8
+        m.blocks.push(Block { x: OX + s * out, z: OZ + c * out, hw: w, hd: w, h: 5.0 + ((i * 5 + 2) % 7).to_f32() * 2.6, far: true })
+    }
+}
+
+// Where things can be
+
+/// Whether a round body fits here. `over` ignores low cover.
+pub fn Map.fits(m: Map, x: f32, z: f32, r: f32, over: bool) -> bool {
+    if x < m.min_x + r || x > m.max_x - r || z < m.min_z + r || z > m.max_z - r { return false }
+    for b in m.blocks {
+        if !(over && b.low) && !b.far {
+            let dx = std.f32.max(0.0, std.f32.abs(x - b.x) - b.hw)
+            let dz = std.f32.max(0.0, std.f32.abs(z - b.z) - b.hd)
+            if dx * dx + dz * dz < r * r { return false }
+        }
+    }
+    true
+}
+
+/// The nearest place a round body can be, so it slides along walls.
+pub fn Map.slide(m: Map, x: f32, z: f32, r: f32) -> (f32, f32) {
+    let px = std.f32.clamp(x, m.min_x + r, m.max_x - r)
+    let pz = std.f32.clamp(z, m.min_z + r, m.max_z - r)
+    for _ in 0..2u32 {
+        for b in m.blocks {
+            if !b.far {
+                let ox = px - b.x
+                let oz = pz - b.z
+                let dx = ox - std.f32.clamp(ox, -b.hw, b.hw)
+                let dz = oz - std.f32.clamp(oz, -b.hd, b.hd)
+                let d = std.f32.hypot(dx, dz)
+                if d <= 0.000_1 {
+                    // Inside: out through the closest side.
+                    let gap_x = b.hw + r - std.f32.abs(ox)
+                    let gap_z = b.hd + r - std.f32.abs(oz)
+                    if gap_x > 0.0 && gap_z > 0.0 {
+                        if gap_x < gap_z { px += if ox < 0.0 { -gap_x } else { gap_x } } else { pz += if oz < 0.0 { -gap_z } else { gap_z } }
+                    }
+                } else if d < r {
+                    px += dx / d * (r - d)
+                    pz += dz / d * (r - d)
+                }
+            }
+        }
+    }
+    (px, pz)
+}
+
+/// Whether a straight walk of a round body meets nothing.
+pub fn Map.clear_way(m: Map, ax: f32, az: f32, bx: f32, bz: f32, r: f32, over: bool) -> bool {
+    for b in m.blocks { if !(over && b.low) && !b.far && crosses(b, ax, az, bx, bz, r) { return false } }
+    true
+}
+
+/// Whether a line passes through a block grown by `r`.
+pub fn crosses(b: Block, ax: f32, az: f32, bx: f32, bz: f32, r: f32) -> bool {
+    let lo: f32 = 0.0
+    let hi: f32 = 1.0
+    let from: [f32; 2] = [ax - b.x, az - b.z]
+    let go: [f32; 2] = [bx - ax, bz - az]
+    let half: [f32; 2] = [b.hw + r, b.hd + r]
+    for i in 0..2u64 {
+        if std.f32.abs(go[i]) < 0.000_01 {
+            if std.f32.abs(from[i]) > half[i] { return false }
+        } else {
+            let p = (-half[i] - from[i]) / go[i]
+            let q = (half[i] - from[i]) / go[i]
+            lo = std.f32.max(lo, std.f32.min(p, q))
+            hi = std.f32.min(hi, std.f32.max(p, q))
+        }
+    }
+    lo < hi
+}
+
+/// Where a leap ends: over low cover, never through a wall, and always on free floor.
+pub fn Map.landing(m: Map, x: f32, z: f32, ux: f32, uz: f32, reach: f32, r: f32) -> (f32, f32) {
+    let d: f32 = 0.0
+    while d < reach && m.fits(x + ux * (d + 0.2), z + uz * (d + 0.2), r, true) { d += 0.2 }
+    d = std.f32.min(d, reach)
+    while d > 0.0 && !m.fits(x + ux * d, z + uz * d, r, false) { d -= 0.2 }
+    if d <= 0.0 { (x, z) } else { (x + ux * d, z + uz * d) }
+}
+
+// The way to the hero
+
+priv fn Map.survey(mut m: Map) {
+    m.cols = std.f32.max(1.0, std.f32.ceil((m.max_x - m.min_x) / CELL)).to_u64()
+    m.rows = std.f32.max(1.0, std.f32.ceil((m.max_z - m.min_z) / CELL)).to_u64()
+    m.open.clear()
+    m.steps.clear()
+    if m.is_today() { return }
+    for row in 0..m.rows {
+        for col in 0..m.cols {
+            let free = m.fits(m.min_x + (col.to_f32() + 0.5) * CELL, m.min_z + (row.to_f32() + 0.5) * CELL, 0.42, false)
+            m.open.push(free)
+            m.steps.push(FAR)
+        }
+    }
+    m.flow_wait = 0.0
+}
+
+priv fn Map.cell(m: Map, x: f32, z: f32) -> u64 {
+    let col = std.num.min(m.cols - 1, std.f32.max(0.0, (x - m.min_x) / CELL).to_u64())
+    let row = std.num.min(m.rows - 1, std.f32.max(0.0, (z - m.min_z) / CELL).to_u64())
+    row * m.cols + col
+}
+
+/// Counts the steps from every cell to the hero.
+pub fn Map.seek(mut m: Map, x: f32, z: f32) {
+    for i in 0..m.steps.len() { m.steps[i] = FAR }
+    let queue: Vec<u64> = []
+    let home = m.cell(x, z)
+    m.steps[home] = 0
+    queue.push(home)
+    let next: u64 = 0
+    while next < queue.len() {
+        let at: u64 = queue[next]
+        next += 1
+        let col = at % m.cols
+        let row = at / m.cols
+        let far = m.steps[at] + 1
+        for side in 0..4u32 {
+            let inside = match side { 0 => col > 0, 1 => col + 1 < m.cols, 2 => row > 0, _ => row + 1 < m.rows }
+            if inside {
+                let to = match side { 0 => at - 1, 1 => at + 1, 2 => at - m.cols, _ => at + m.cols }
+                if m.open[to] && m.steps[to] > far {
+                    m.steps[to] = far
+                    queue.push(to)
+                }
+            }
+        }
+    }
+}
+
+/// Which way to walk from here to get to the hero round the walls.
+pub fn Map.way(m: Map, x: f32, z: f32) -> (f32, f32) {
+    let col = ((x - m.min_x) / CELL).to_i64()
+    let row = ((z - m.min_z) / CELL).to_i64()
+    let best = FAR
+    let bx: f32 = 0.0
+    let bz: f32 = 0.0
+    for dr in 0..5i64 {
+        for dc in 0..5i64 {
+            let c = col + dc - 2
+            let r = row + dr - 2
+            if c >= 0 && r >= 0 && c < m.cols.to_i64() && r < m.rows.to_i64() {
+                let steps = m.steps[r.to_u64() * m.cols + c.to_u64()]
+                let cx = m.min_x + (c.to_f32() + 0.5) * CELL
+                let cz = m.min_z + (r.to_f32() + 0.5) * CELL
+                if steps < best && m.clear_way(x, z, cx, cz, 0.3, false) {
+                    best = steps
+                    bx = cx - x
+                    bz = cz - z
+                }
+            }
+        }
+    }
+    let d = std.f32.hypot(bx, bz)
+    if d < 0.01 { (0.0, 0.0) } else { (bx / d, bz / d) }
+}
+
+/// Lowers walls that stand between the camera and the hero.
+pub fn Map.settle(mut m: Map, dt: f32, ex: f32, ez: f32, hx: f32, hz: f32) {
+    let quick = std.f32.min(1.0, dt * 9.0)
+    for b in mut m.blocks {
+        let hides = !b.far && b.h > 1.2 && crosses(b, ex, ez, hx, hz, 0.5)
+        b.sink += ((if hides { 1.0 } else { 0.0 }) - b.sink) * quick
+    }
+}

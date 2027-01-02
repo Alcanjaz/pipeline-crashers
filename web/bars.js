@@ -80,7 +80,9 @@ export function createBars() {
     const px = h / innerHeight, sx = 2 / w, sy = 2 / h, edge = 1.5 * px;
     for (const b of bars.values()) {
       if (b.full > 0.995) continue;
-      const k = 1 / (cam[3] * b.x + cam[7] * b.y + cam[11] * b.z + cam[15]);
+      const deep = cam[3] * b.x + cam[7] * b.y + cam[11] * b.z + cam[15];
+      if (deep < 0.5) continue;
+      const k = 1 / deep;
       const x = (cam[0] * b.x + cam[4] * b.y + cam[8] * b.z + cam[12]) * k;
       const y = (cam[1] * b.x + cam[5] * b.y + cam[9] * b.z + cam[13]) * k;
       const bump = 1 + 0.9 * Math.max(0, 1 - b.since / 0.16);

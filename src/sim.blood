@@ -134,6 +134,8 @@ pub struct Player {
     /// Seconds of safety after being hit.
     safe: f32 = 0.0
     recoil: f32 = 0.0
+    /// Prototype: a slide towards the error being slashed, and a faster blast after a blink.
+    push_x: f32 = 0.0, push_z: f32 = 0.0, push_left: f32 = 0.0, quick: bool = false
 }
 
 /// Intro: lets the page direct the room before the first wave.
@@ -151,6 +153,10 @@ pub struct Stage {
 
 pub struct Game {
     stage: Stage
+    /// Prototype: the map in play, its numbers and its camera.
+    map: pipe.map.Map, feel: pipe.feel.Feel, cam: pipe.cam.Cam, calm: bool = false
+    /// Seconds left of slow motion, the breach in use and how many errors it still sends.
+    slow: f32 = 0.0, mouth: u64 = 0, pack: u32 = 0
     phase: Phase = .Ready
     now: f32 = 0.0
     clock: f32 = WAVE_SECONDS
@@ -210,6 +216,7 @@ pub fn Game.new(seed: u32) -> Game {
     Game {
         player: Player {}, foes: [], notes: [], fx: pipe.fx.Fx.new(seed ^ 0x5bd1_e995)
         rng: pipe.rng.Rng.new(seed), held: Input {}, stage: Stage {}
+        map: pipe.map.Map.new(.Today), feel: pipe.feel.of(.Today), cam: pipe.cam.Cam {}
     }
 }
 
@@ -239,12 +246,27 @@ pub fn Game.send(mut g: Game, kind: u32, x: f32, y: f32, z: f32, vx: f32, vy: f3
     g.foes.push(Foe { kind: k, hp: k.health(), full: k.health(), id: g.next_id, x, y, z, vx, vy, vz, windup: if strikes { 0.001 } else { 0.0 } })
 }
 
+/// Prototype: switches between today's room and the new map.
+pub fn Game.try_map(mut g: Game, v: pipe.map.Variant) {
+    g.feel = pipe.feel.of(v)
+    g.map = pipe.map.Map.new(v)
+    g.to_start()
+}
+
+priv fn Game.to_start(mut g: Game) {
+    if g.map.is_today() { return }
+    g.player.x = g.map.start_x
+    g.player.z = g.map.start_z
+    g.cam = pipe.cam.Cam { x: g.player.x, z: g.player.z }
+}
+
 /// Starts a fresh run.
 pub fn Game.start(mut g: Game) {
     g.stage.on = false
     g.stage.hero = true
     g.stage.pace = 1.0
     g.player = Player {}
+    g.to_start()
     g.wave = 1
     g.boosts = [0, 0, 0]
     g.total_smashed = 0
@@ -278,6 +300,7 @@ priv fn Game.begin_wave(mut g: Game) {
     g.smashed = 0
     // A moment to read which wave this is.
     g.spawn_wait = 0.9
+    g.pack = 0
     let heroes: [Hero; 3] = [.Lin, .Enforce, .Looker]
     for h in heroes {
         g.player.charges[h.slot()] = g.max_charges(h)
@@ -349,13 +372,24 @@ priv fn Game.count_hit(mut g: Game) {
 /// Advances the game by one frame. Long frames are split so fast moves can't skip enemies.
 pub fn Game.tick(mut g: Game, frame: f32, input: Input) {
     let dt = std.f32.clamp(frame, 0.0, 0.1)
-    if input.action && !g.held.action { g.action_wish = 0.18 }
-    if input.rapid && !g.held.rapid { g.rapid_wish = 0.18 }
+    if input.action && !g.held.action { g.action_wish = g.feel.buffer }
+    if input.rapid && !g.held.rapid { g.rapid_wish = g.feel.buffer }
     // Longer than the longest move, so a swap pressed mid-jump still happens on landing.
     if input.swap && !g.held.swap { g.swap_wish = 1.2 }
     g.held = input
+    if !g.map.is_today() {
+        // The stick goes the way the camera looks.
+        let (x, z) = g.cam.to_map(input.x, input.z)
+        g.held.x = x
+        g.held.z = z
+        g.fx.turn = g.cam.turn
+    }
     g.fx.settle(dt)
     let left = dt
+    if g.slow > 0.0 {
+        g.slow -= dt
+        left *= 0.3
+    }
     if g.fx.freeze > 0.0 {
         let pause = std.f32.min(left, g.fx.freeze)
         g.fx.freeze -= pause
@@ -367,6 +401,28 @@ pub fn Game.tick(mut g: Game, frame: f32, input: Input) {
         left -= part
         g.step(part)
     }
+    if !g.map.is_today() { g.follow(input.x, dt) }
+}
+
+/// Prototype: the camera reacts to what just happened, then catches up.
+priv fn Game.follow(mut g: Game, stick_x: f32, dt: f32) {
+    let c = g.cam
+    if g.events & (EVENT_FINISHER | EVENT_BIG_SMASH) != 0 { c.punch = 1.0 }
+    if g.events & (EVENT_DASH | EVENT_BLINK | EVENT_JUMP) != 0 { c.widen = 1.0 }
+    c.step(g.feel, g.player, g.foes, if g.phase is .Playing { stick_x } else { 0.0 }, g.calm, dt)
+    g.cam = c
+    let eye = c.eye(g.feel)
+    g.map.settle(dt, eye.x, eye.z, g.player.x, g.player.z)
+}
+
+/// Prototype: keeps the way round the walls up to date.
+priv fn Game.step_map(mut g: Game, dt: f32) {
+    if g.map.is_today() { return }
+    g.map.flow_wait -= dt
+    if g.map.flow_wait <= 0.0 {
+        g.map.seek(g.player.x, g.player.z)
+        g.map.flow_wait = 0.2
+    }
 }
 
 priv fn Game.step(mut g: Game, dt: f32) {
@@ -375,6 +431,7 @@ priv fn Game.step(mut g: Game, dt: f32) {
     g.rapid_wish -= dt
     g.swap_wish -= dt
     if g.phase is .Playing {
+        g.step_map(dt)
         if !g.stage.on || g.stage.clock { g.clock = std.f32.max(0.0, g.clock - dt) }
         if !g.stage.on { g.spawn(dt) }
         g.step_player(dt)
@@ -399,7 +456,10 @@ priv fn Game.finish(mut g: Game, phase: Phase) {
     g.player.y = 0.0
     g.player.vx = 0.0
     g.player.vz = 0.0
-    if phase is .Cleared { g.foes.clear() }
+    if phase is .Cleared {
+        g.foes.clear()
+        if !g.calm { g.slow = g.feel.slow }
+    }
 }
 
 priv fn Game.corruption_goal(g: Game) -> f32 {
@@ -423,6 +483,7 @@ priv fn Game.spawn(mut g: Game, dt: f32) {
     let crowd = std.num.min(MAX_FOES, 6 + g.wave.to_u64() + (gone / 9.0).to_u64())
     if g.spawn_wait > 0.0 || g.spawned >= wave_errors(g.wave) || g.foes.len() >= crowd { return }
     g.spawn_wait = 0.22
+    if !g.map.is_today() { g.pick_mouth() }
     let roll = g.rng.unit()
     // Starts with bugs for Lin, then mixes in what Enforce and Looker are better at.
     let kind: Kind = if g.wave == 1 && g.spawned < 12 { if roll < 0.6 { .Mite } else { .Bug } }
@@ -443,6 +504,42 @@ priv fn Game.spawn(mut g: Game, dt: f32) {
         vx: g.rng.range(-6.0, 5.0), vy: g.rng.range(2.0, 5.0), vz: g.rng.range(4.0, 8.0)
         rest: g.rng.range(0.6, 1.6)
     })
+    if !g.map.is_today() {
+        let b: pipe.map.Breach = g.map.breaches[g.mouth]
+        let last = g.foes.len() - 1
+        let f: Foe = g.foes[last]
+        let side = g.rng.range(-0.9, 0.9)
+        let out = g.rng.range(5.0, 9.0)
+        f.x = b.x + b.uz * side
+        f.z = b.z + b.ux * side
+        f.vx = b.ux * out + b.uz * side * 3.0
+        f.vz = b.uz * out + b.ux * side * 3.0
+        g.foes[last] = f
+    }
+}
+
+/// Prototype: errors come in packs, each from one breach.
+priv fn Game.pick_mouth(mut g: Game) {
+    if g.pack > 0 {
+        g.pack -= 1
+        return
+    }
+    let score: f32 = -1.0
+    for i in 0..g.map.breaches.len() {
+        let b: pipe.map.Breach = g.map.breaches[i]
+        // Mostly from ahead, where the camera looks. Not on top of the hero, and not from across the map.
+        let dx = b.x - g.player.x
+        let dz = b.z - g.player.z
+        let d = std.f32.hypot(dx, dz)
+        let (ax, az) = g.cam.to_map(0.0, -1.0)
+        let s = g.rng.unit() + (if d > 5.0 { 1.0 } else { 0.0 }) + (if dx * ax + dz * az > 0.0 { 0.6 } else { 0.0 }) + (if d < 20.0 { 0.6 } else { 0.0 })
+        if s > score {
+            score = s
+            g.mouth = i
+        }
+    }
+    g.pack = 3
+    g.spawn_wait = 0.5
 }
 
 priv fn Player.can_be_hit(p: Player) -> bool {
@@ -477,10 +574,17 @@ priv fn Game.step_foes(mut g: Game, dt: f32) {
                 if d < reach && g.player.can_be_hit() { g.hurt_player(dx / d, dz / d) }
             }
         } else {
-            f.yaw = std.f32.atan2(dx, dz)
+            let wx = dx / d
+            let wz = dz / d
+            if !g.map.is_today() && !g.map.clear_way(f.x, f.z, g.player.x, g.player.z, 0.4, false) {
+                let (ax, az) = g.map.way(f.x, f.z)
+                wx = ax
+                wz = az
+            }
+            f.yaw = std.f32.atan2(wx, wz)
             if grounded && d > 1.2 {
-                f.vx += dx / d * f.kind.speed() * hurry * g.stage.pace * dt * 9.0
-                f.vz += dz / d * f.kind.speed() * hurry * g.stage.pace * dt * 9.0
+                f.vx += wx * f.kind.speed() * hurry * g.stage.pace * dt * 9.0
+                f.vz += wz * f.kind.speed() * hurry * g.stage.pace * dt * 9.0
             }
             if !g.stage.on && grounded && f.rest <= 0.0 && f.age > 0.8 && d < reach - 0.15 && attackers < max_attackers {
                 f.windup = 0.001
@@ -505,14 +609,19 @@ priv fn Game.step_foes(mut g: Game, dt: f32) {
         f.vx *= drag
         f.vz *= drag
         f.vy -= 20.0 * dt
-        f.x = std.f32.clamp(f.x + f.vx * dt, -pipe.room.HALF_WIDTH - 0.6, pipe.room.HALF_WIDTH + 0.6)
+        f.x += f.vx * dt
+        if g.map.is_today() { f.x = std.f32.clamp(f.x, -pipe.room.HALF_WIDTH - 0.6, pipe.room.HALF_WIDTH + 0.6) }
         f.y += f.vy * dt
         f.z += f.vz * dt
         if f.y < 0.0 {
             f.y = 0.0
             f.vy = 0.0
         }
-        if f.age > 0.4 { f.z = std.f32.clamp(f.z, pipe.room.FAR_Z, pipe.room.NEAR_Z + 0.3) }
+        if !g.map.is_today() {
+            let (x, z) = g.map.slide(f.x, f.z, 0.42 * f.kind.size())
+            f.x = x
+            f.z = z
+        } else if f.age > 0.4 { f.z = std.f32.clamp(f.z, pipe.room.FAR_Z, pipe.room.NEAR_Z + 0.3) }
         g.foes[i] = f
     }
 }
@@ -535,6 +644,7 @@ priv fn Game.hurt_player(mut g: Game, ux: f32, uz: f32) {
 priv fn Game.strike(mut g: Game, i: u64, power: f32, ux: f32, uz: f32, force: f32, lift: f32) {
     let f: Foe = g.foes[i]
     if f.hp <= 0.0 || f.age < 0.15 { return }
+    if !g.map.is_today() && !g.map.clear_way(g.player.x, g.player.z, f.x, f.z, 0.0, true) { return }
     let guard = f.property
     if !(guard is .Clean) {
         let at = math.Vec3.new(f.x, f.y + 0.8 * f.kind.size(), f.z)
@@ -656,15 +766,19 @@ priv fn Game.pierce(mut g: Game, reach: f32, half_width: f32, power: f32, force:
 /// Turns the aim a little towards an enemy near the way the stick points.
 priv fn Game.assist(mut g: Game, reach: f32) {
     let p = g.player
-    let best = 0.6
+    let far = std.f32.max(reach, if g.feel.chain { g.feel.seek } else { 0.0 })
+    let best = g.feel.cone
+    // With the stick at rest, attacks turn to the nearest error.
+    let loose = g.feel.chain && std.f32.hypot(g.held.x, g.held.z) < 0.18
+    if loose { best = 99.0 }
     let aim = p.aim
     for f in g.foes {
         let dx = f.x - p.x
         let dz = f.z - p.z
         let d = std.f32.hypot(dx, dz)
-        if d < reach {
+        if d < far {
             let a = std.f32.atan2(dx, dz)
-            let score = std.f32.abs(angle_between(a, p.aim)) + d * 0.03
+            let score = if loose { d + std.f32.abs(angle_between(a, p.aim)) * 0.8 } else { std.f32.abs(angle_between(a, p.aim)) + d * 0.03 }
             if score < best {
                 best = score
                 aim = a
@@ -684,9 +798,18 @@ priv fn Game.begin(mut g: Game, act: Move) {
     g.player.from_z = g.player.z
 }
 
+/// How much room a hero needs on the grey maps.
+priv const BODY: f32 = 0.5
+
 /// Where a leap of the given length lands, kept inside the room.
 priv fn Game.set_landing(mut g: Game, reach: f32) {
     let (ux, uz) = std.f32.sin_cos(g.player.aim)
+    if !g.map.is_today() {
+        let (x, z) = g.map.landing(g.player.x, g.player.z, ux, uz, reach, BODY)
+        g.player.to_x = x
+        g.player.to_z = z
+        return
+    }
     g.player.to_x = std.f32.clamp(g.player.x + ux * reach, -pipe.room.HALF_WIDTH, pipe.room.HALF_WIDTH)
     g.player.to_z = std.f32.clamp(g.player.z + uz * reach, pipe.room.FAR_Z, pipe.room.NEAR_Z)
 }
@@ -731,19 +854,39 @@ priv fn Game.step_player(mut g: Game, dt: f32) {
     let s = hero.slot()
     let free = g.player.act is .Run | .Cut | .Shoot | .Charge
     if steering && free { g.player.aim = std.f32.atan2(g.held.x, g.held.z) }
-    if (g.player.act is .Run | .Cut | .Shoot | .Charge) && g.swap_wish > 0.0 && g.player.swap_wait <= 0.0 { g.swap_hero() }
+    let wants = g.action_wish > 0.0 || g.held.action
+    if g.feel.chain && g.chains() {
+        // Out of a dash, a landing or a blink, straight into the next thing.
+        g.player.y = 0.0
+        if g.swap_wish > 0.0 && g.player.swap_wait <= 0.0 { g.swap_hero() }
+        else if g.rapid_wish > 0.0 && g.player.rapid[s] <= 0.0 { g.start_rapid(steering) }
+        else if wants && g.player.charges[s] > 0 {
+            if steering { g.player.aim = std.f32.atan2(g.held.x, g.held.z) }
+            g.player.quick = g.player.act is .Blink
+            g.start_action()
+        }
+    }
+    else if (g.player.act is .Run | .Cut | .Shoot | .Charge) && g.swap_wish > 0.0 && g.player.swap_wait <= 0.0 { g.swap_hero() }
     else if g.player.act is .Run {
         if g.rapid_wish > 0.0 && g.player.rapid[s] <= 0.0 { g.start_rapid(steering) }
         else if (g.action_wish > 0.0 || g.held.action) && g.player.charges[s] > 0 { g.start_action() }
-    } else if (g.player.act is .Cut | .Shoot) && g.rapid_wish > 0.0 && g.player.rapid[s] <= 0.0 { g.start_rapid(steering) }
+    } else if ((g.player.act is .Cut | .Shoot) || (g.feel.chain && g.player.act is .Charge)) && g.rapid_wish > 0.0 && g.player.rapid[s] <= 0.0 { g.start_rapid(steering) }
     let pace: f32 = match g.player.act { .Run => 1.0, .Cut => 0.55, .Shoot => 0.4, .Charge => 0.3, _ => 0.0 }
-    let want_x = if steering { g.held.x * hero.speed() * pace } else { 0.0 }
-    let want_z = if steering { g.held.z * hero.speed() * pace } else { 0.0 }
-    let grip = std.f32.min(1.0, dt * 11.0)
+    if g.player.act is .Cut | .Shoot | .Charge { pace = std.f32.max(pace, g.feel.pace) }
+    let top = hero.speed() * g.feel.speed * pace
+    let want_x = if steering { g.held.x * top } else { 0.0 }
+    let want_z = if steering { g.held.z * top } else { 0.0 }
+    let grip = std.f32.min(1.0, dt * g.feel.grip)
     g.player.vx += (want_x - g.player.vx) * grip
     g.player.vz += (want_z - g.player.vz) * grip
     g.player.x += g.player.vx * dt
     g.player.z += g.player.vz * dt
+    if g.player.push_left > 0.0 {
+        let part = std.f32.min(dt, g.player.push_left)
+        g.player.push_left -= part
+        g.player.x += g.player.push_x * part
+        g.player.z += g.player.push_z * part
+    }
     match g.player.act {
         .Run => {},
         .Drop => {
@@ -754,12 +897,48 @@ priv fn Game.step_player(mut g: Game, dt: f32) {
         .Dash => g.step_dash(),
         .Shoot => g.step_shoot(),
         .Jump => g.step_jump(),
-        .Charge => { if g.player.t > 0.38 { g.fire_beam() } },
+        .Charge => { if g.player.t > (if g.player.quick { 0.16 } else { 0.38 }) { g.fire_beam() } },
         .Beam => g.step_beam(),
         .Blink => g.step_blink(),
     }
+    if !g.map.is_today() {
+        // Leaps end on free floor, and may pass over low cover on the way.
+        if !(g.player.act is .Dash | .Jump | .Blink) {
+            let (x, z) = g.map.slide(g.player.x, g.player.z, BODY)
+            g.player.x = x
+            g.player.z = z
+        }
+        return
+    }
     g.player.x = std.f32.clamp(g.player.x, -pipe.room.HALF_WIDTH, pipe.room.HALF_WIDTH)
     g.player.z = std.f32.clamp(g.player.z, pipe.room.FAR_Z, pipe.room.NEAR_Z)
+}
+
+/// Prototype: whether the rapid move is far enough along to go straight into something else.
+priv fn Game.chains(g: Game) -> bool {
+    match g.player.act {
+        .Dash => g.player.t >= DASH_SECONDS,
+        .Jump => g.player.beat > 0 && g.player.t > JUMP_SECONDS + 0.05,
+        .Blink => g.player.beat > 0 && g.player.t > 0.11,
+        _ => false,
+    }
+}
+
+/// Prototype: how far Lin slides into this slash, to end up in front of the error ahead.
+priv fn Game.lunge(g: Game) -> f32 {
+    let p = g.player
+    let best = 0.35
+    let near: f32 = 99.0
+    for f in g.foes {
+        let dx = f.x - p.x
+        let dz = f.z - p.z
+        let d = std.f32.hypot(dx, dz)
+        if d < near && std.f32.abs(angle_between(std.f32.atan2(dx, dz), p.aim)) < 0.5 {
+            near = d
+            best = std.f32.clamp(d - 1.4, 0.1, g.feel.lunge)
+        }
+    }
+    best
 }
 
 priv fn Game.swap_hero(mut g: Game) {
@@ -814,6 +993,7 @@ priv fn Game.start_rapid(mut g: Game, steering: bool) {
         g.events |= EVENT_BLINK
         g.begin(.Blink)
     }
+    g.player.push_left = 0.0
 }
 
 priv const CUT_BEAT: f32 = 0.125
@@ -826,8 +1006,17 @@ priv fn Game.step_cut(mut g: Game) {
         let last = left == 1
         g.spend_charge()
         let (ux, uz) = std.f32.sin_cos(g.player.aim)
-        g.player.x += ux * 0.35
-        g.player.z += uz * 0.35
+        let (from_x, from_z) = (g.player.x, g.player.z)
+        if g.feel.chain {
+            // The slash lands where the slide ends, and the hero catches up within the beat.
+            let d = g.lunge()
+            let (x, z) = g.map.slide(from_x + ux * d, from_z + uz * d, BODY)
+            g.player.x = if g.map.clear_way(from_x, from_z, x, z, 0.3, false) { x } else { from_x }
+            g.player.z = if g.player.x == from_x { from_z } else { z }
+        } else {
+            g.player.x += ux * 0.35
+            g.player.z += uz * 0.35
+        }
         g.events |= if last { EVENT_FINISHER } else { EVENT_SLASH }
         let tilt: f32 = match left % 4 { 0 => -0.9, 3 => -2.1, 2 => -1.2, _ => -1.57 }
         let side: f32 = if left % 2 == 0 { -1.0 } else { 1.0 }
@@ -841,6 +1030,13 @@ priv fn Game.step_cut(mut g: Game) {
         let slope: f32 = match left % 4 { 0 => 0.55, 3 => 0.45, 2 => -0.35, _ => 0.0 }
         pipe.symbols.slash(mut g.fx, g.player.x, g.player.z, g.player.aim, side, slope, left, last, g.close_up())
         g.sweep(2.7, 1.25, if last { 2.0 } else { 1.0 }, if last { 8.0 } else { 3.0 }, 2.0)
+        if g.feel.chain {
+            g.player.push_left = 0.07
+            g.player.push_x = (g.player.x - from_x) / 0.07
+            g.player.push_z = (g.player.z - from_z) / 0.07
+            g.player.x = from_x
+            g.player.z = from_z
+        }
     }
     if g.player.t >= CUT_BEAT { g.begin(.Run) }
 }
@@ -865,6 +1061,15 @@ priv fn Game.step_dash(mut g: Game) {
     let u = std.f32.min(1.0, p.t / DASH_SECONDS)
     g.player.x = std.f32.lerp(p.from_x, p.to_x, u)
     g.player.z = std.f32.lerp(p.from_z, p.to_z, u)
+    if !g.map.is_today() {
+        // A hop over low cover, and some speed left at the end.
+        g.player.y = if g.map.clear_way(p.from_x, p.from_z, p.to_x, p.to_z, 0.2, false) { 0.0 } else { std.f32.sin(u * std.f32.PI) * 1.1 }
+        if u >= 1.0 && reach > 0.5 {
+            g.player.vx = (p.to_x - p.from_x) / reach * g.feel.carry
+            g.player.vz = (p.to_z - p.from_z) / reach * g.feel.carry
+            g.player.y = 0.0
+        }
+    }
     if p.t > DASH_SECONDS + 0.04 { g.begin(.Run) }
 }
 
@@ -998,6 +1203,7 @@ priv fn Game.fire_beam(mut g: Game) {
     g.assist(10.0)
     g.spend_charge()
     g.begin(.Beam)
+    g.player.quick = false
     g.events |= EVENT_BEAM
     let (ux, uz) = std.f32.sin_cos(g.player.aim)
     g.fx.impact(math.Vec3.new(g.player.x + ux * 2.0, 1.5, g.player.z + uz * 2.0), 0.85, pipe.fx.Tint.hex(0xff4fc0, 1.0))

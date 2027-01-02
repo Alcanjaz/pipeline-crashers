@@ -1,0 +1,83 @@
+/// The camera of the prototype's map. It frames the fight by itself: there is no free thumb to turn it.
+namespace pipe.cam
+
+@derive(Copy)
+pub struct Cam {
+    x: f32 = 0.0, z: f32 = 0.0
+    /// 0 looks away from +Z, like today's camera. Turns to the left.
+    turn: f32 = 0.0
+    zoom: f32 = 1.0
+    /// Jump in on a finishing hit and widen on a dash, 1 down to 0.
+    punch: f32 = 0.0, widen: f32 = 0.0
+}
+
+/// The stick as the player sees it, turned into a direction on the map.
+pub fn Cam.to_map(c: Cam, x: f32, z: f32) -> (f32, f32) {
+    let (s, k) = std.f32.sin_cos(c.turn)
+    (x * k + z * s, z * k - x * s)
+}
+
+priv fn ease(rate: f32, dt: f32) -> f32 { 1.0 - std.f32.exp(-rate * dt) }
+priv fn wrap(a: f32) -> f32 {
+    let (s, k) = std.f32.sin_cos(a)
+    std.f32.atan2(s, k)
+}
+
+/// `stick_x` is how far the stick is pushed sideways, as the player sees it.
+pub fn Cam.step(mut c: Cam, f: pipe.feel.Feel, p: pipe.sim.Player, foes: Vec<pipe.sim.Foe>, stick_x: f32, calm: bool, dt: f32) {
+    // The crowd: where its middle is, and how far it reaches.
+    let n: f32 = 0.0
+    let cx: f32 = 0.0
+    let cz: f32 = 0.0
+    let far: f32 = 0.0
+    for e in foes {
+        let d = std.f32.hypot(e.x - p.x, e.z - p.z)
+        if d < 9.5 {
+            let w = 1.0 - d / 12.0
+            n += w
+            cx += (e.x - p.x) * w
+            cz += (e.z - p.z) * w
+            far = std.f32.max(far, d)
+        }
+    }
+    if n > 0.0 {
+        cx /= n
+        cz /= n
+    }
+    let run = std.f32.max(4.0, std.f32.hypot(p.vx, p.vz))
+    let want_x = p.x + cx * f.gather + p.vx / run * f.lead
+    let want_z = p.z + cz * f.gather + p.vz / run * f.lead
+    let leaping = p.act is .Dash | .Blink | .Jump
+    let rate = if leaping && !calm { f.dash_follow } else { f.follow }
+    c.x += (want_x - c.x) * ease(rate, dt)
+    c.z += (want_z - c.z) * ease(rate, dt)
+
+    let soft: f32 = if calm { 0.5 } else { 1.0 }
+    // Running sideways brings the camera round. In a fight it leans towards the crowd instead.
+    let steer = -stick_x * f.turning * 0.75
+    if n > 0.0 {
+        let d = std.f32.hypot(cx, cz)
+        let off = wrap(std.f32.atan2(-cx, -cz) - c.turn)
+        let past = if off > 0.35 { off - 0.35 } else if off < -0.35 { off + 0.35 } else { 0.0 }
+        steer = steer * 0.45 + std.f32.clamp(past * 2.2, -f.turning, f.turning) * std.f32.min(1.0, d / 2.5)
+    }
+    c.turn += steer * soft * dt
+    let wide = 1.0 + f.spread * std.f32.clamp((far - 3.5) / 5.0, 0.0, 1.0)
+    c.zoom += (wide - c.zoom) * ease(2.2 * soft, dt)
+    c.punch *= std.f32.exp(dt * -5.5)
+    c.widen *= std.f32.exp(dt * -4.5)
+    if calm {
+        c.punch = 0.0
+        c.widen = 0.0
+    }
+}
+
+pub fn Cam.eye(c: Cam, f: pipe.feel.Feel) -> math.Vec3 {
+    let k = c.zoom * (1.0 - f.punch * c.punch)
+    let (x, z) = c.to_map(0.0, f.back * k)
+    math.Vec3.new(c.x + x, f.height * k, c.z + z)
+}
+pub fn Cam.focus(c: Cam, f: pipe.feel.Feel) -> math.Vec3 {
+    let (x, z) = c.to_map(0.0, -f.ahead)
+    math.Vec3.new(c.x + x, f.aim_y, c.z + z)
+}

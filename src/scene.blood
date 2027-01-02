@@ -51,6 +51,19 @@ priv fn at(x: f32, y: f32, z: f32) -> math.Mat4 { pipe.mesh.at(x, y, z) }
 priv fn turned(x: f32, y: f32, z: f32, rx: f32, ry: f32, rz: f32) -> math.Mat4 { pipe.mesh.turned(x, y, z, rx, ry, rz) }
 priv fn scaled(x: f32, y: f32, z: f32) -> math.Mat4 { math.Mat4.from_scale(math.Vec3.new(x, y, z)) }
 
+/// Prototype: at a point, turned to face the camera.
+priv fn facing(g: pipe.sim.Game, x: f32, y: f32, z: f32) -> math.Mat4 {
+    if g.map.is_today() { return turned(x, y, z, -0.45, 0.0, 0.0) }
+    let tilt = std.f32.atan2(g.feel.height - g.feel.aim_y, g.feel.back + g.feel.ahead)
+    at(x, y, z).mul(math.Mat4.from_rotation_y(g.cam.turn)).mul(math.Mat4.from_rotation_x(-tilt))
+}
+
+/// The same, a little closer to the camera.
+priv fn facing_near(g: pipe.sim.Game, x: f32, y: f32, z: f32) -> math.Mat4 {
+    let q = g.fx.beside(math.Vec3.new(x, y, z), 0.0, pipe.symbols.IN_FRONT)
+    facing(g, q.x, q.y, q.z)
+}
+
 /// A soft round mark lying on the floor.
 priv fn Scene.on_floor(mut s: Scene, model: pipe.models.Model, x: f32, y: f32, z: f32, w: f32, d: f32, c: pipe.fx.Tint, extra: f32) {
     s.put(model, turned(x, y, z, -QUARTER, 0.0, 0.0).mul(scaled(w, d, 1.0)), c, extra)
@@ -59,6 +72,10 @@ priv fn Scene.on_floor(mut s: Scene, model: pipe.models.Model, x: f32, y: f32, z
 /// Builds the frame. `calm` keeps the camera and the picture nearly still.
 pub fn Scene.build(mut s: Scene, g: pipe.sim.Game, dt: f32, aspect: f32, calm: bool) {
     for list in mut s.lists { list.clear() }
+    if !g.map.is_today() {
+        s.build_map(g, dt, aspect, calm)
+        return
+    }
     s.aim_camera(g, dt, aspect, calm)
     s.put(.Room, math.Mat4.IDENTITY, white(), 0.0)
     s.put(.Screen, turned(-0.35, 3.05, pipe.room.WALL_Z + 0.42, 0.1, 0.0, 0.0).mul(scaled(2.24, 1.31, 1.0)), white(), 0.0)
@@ -95,16 +112,21 @@ priv fn Scene.aim_camera(mut s: Scene, g: pipe.sim.Game, dt: f32, aspect: f32, c
     let focus = math.Vec3.new(std.f32.lerp(s.eye_x, c.focus_x, w) + sx * 0.5 + kick.x, std.f32.lerp(1.2, c.focus_y, w) + sy * 0.5, std.f32.lerp(s.eye_z - 0.9, c.focus_z, w) + kick.y)
     let view = math.Mat4.look_at_rh(eye, focus, math.Vec3.new(std.f32.sin(roll), std.f32.cos(roll), 0.0))
     let clip = math.Mat4.perspective_rh_no(std.f32.lerp(0.506, c.fov, w), aspect, near, 60.0).mul(view)
+    s.set_camera(g, clip, eye, calm)
+}
+
+priv fn Scene.set_camera(mut s: Scene, g: pipe.sim.Game, clip: math.Mat4, eye: math.Vec3, calm: bool) {
     let danger = !g.stage.on && g.phase is .Playing && g.clock < 15.0
     let flicker = if danger && !calm { 0.86 + 0.14 * std.f32.sin(g.now * 9.0) } else { 1.0 }
     let glow = pipe.fx.Tint.hex(g.player.hero.color(), if g.stage.hero { 1.0 } else { 0.0 })
+    let lamp = g.fx.beside(math.Vec3.new(g.player.x, 2.6, g.player.z), 0.0, 1.0)
     let cells: [f32; 36] = [
         clip.x_axis.x, clip.x_axis.y, clip.x_axis.z, clip.x_axis.w,
         clip.y_axis.x, clip.y_axis.y, clip.y_axis.z, clip.y_axis.w,
         clip.z_axis.x, clip.z_axis.y, clip.z_axis.z, clip.z_axis.w,
         clip.w_axis.x, clip.w_axis.y, clip.w_axis.z, clip.w_axis.w,
         eye.x, eye.y, eye.z, g.corruption,
-        g.player.x, 2.6, g.player.z + 1.0, 0.0,
+        lamp.x, lamp.y, lamp.z, 0.0,
         glow.r, glow.g, glow.b, g.now,
         g.fx.blast.x, g.fx.blast.y, g.fx.blast.z, g.fx.blast_light,
         g.fx.blast_tint.r, g.fx.blast_tint.g, g.fx.blast_tint.b, flicker,
@@ -187,7 +209,7 @@ priv fn Scene.put_words(mut s: Scene, g: pipe.sim.Game) {
             let label = match f.kind { .Mite => "typo", .Bug => "NaN", .Block => "TS2322", .Smell => "TODO" }
             let c = if f.kind is .Smell { pipe.fx.Tint.hex(0xb6ff3a, 1.0) } else { pipe.fx.Tint.hex(0xff5560, 1.5) }
             let half = label.len().to_f32() * 0.12
-            s.write(turned(f.x - half, f.y + 2.0 * f.kind.size() + 0.3, f.z, -0.45, 0.0, 0.0), 0.4, label, f.age * 14.0, c)
+            s.write(facing(g, f.x - half, f.y + 2.0 * f.kind.size() + 0.3, f.z), 0.4, label, f.age * 14.0, c)
         }
     }
 }
@@ -245,7 +267,7 @@ priv fn Scene.put_haze(mut s: Scene, g: pipe.sim.Game) {
                 y *= 1.0 - 0.9 * burnt
                 let shade = if burnt > 0.3 { shades[0] } else if n > 0.965 { shades[3] } else if n > 0.8 { shades[2] } else if n > 0.35 { shades[1] } else { shades[0] }
                 if n > 0.955 && a > 0.4 && burnt < 0.3 {
-                    s.glyph(turned(x, y + 0.16, z, -0.45, 0.0, 0.0), 0.36, s.junk(g, col * HAZE_ROWS + row, 3.0), pipe.fx.Tint.hex(0xff2a3c, 1.5))
+                    s.glyph(facing(g, x, y + 0.16, z), 0.36, s.junk(g, col * HAZE_ROWS + row, 3.0), pipe.fx.Tint.hex(0xff2a3c, 1.5))
                 }
                 s.put(.Cube, at(x, y * 0.5 - 0.004, z).mul(scaled(0.25, y, 0.28)), shade, 0.0)
             }
@@ -290,7 +312,7 @@ priv fn Scene.put_rain(mut s: Scene, g: pipe.sim.Game) {
             let px = f.x + (a - 0.5) * 1.3 * size
             let pz = f.z + (b - 0.5) * size
             if i % 3 != 0 {
-                s.glyph(turned(px, std.f32.max(y, 0.15), pz + 0.4 * size, -0.45, 0.0, 0.0), 0.16 + q * 0.12, s.junk(g, i.to_u64() + 700, 6.0), shade)
+                s.glyph(facing(g, px, std.f32.max(y, 0.15), pz + 0.4 * size), 0.16 + q * 0.12, s.junk(g, i.to_u64() + 700, 6.0), shade)
             } else { s.put(.Streak, at(f.x + (a - 0.5) * 1.3 * size, std.f32.max(y, length * 0.6), f.z + (b - 0.5) * size).mul(scaled(0.035, length, 0.035)), shade, 0.0) }
         }
     }
@@ -329,7 +351,8 @@ priv fn Scene.put_property(mut s: Scene, g: pipe.sim.Game, f: pipe.sim.Foe, i: u
     let c = pipe.fx.Tint.hex(f.property.color(), 1.5 + 2.0 * bump)
     let text = f.property.text()
     // Upright and facing the camera, just in front of the error.
-    let face = turned(f.x, f.y + 0.85 * f.kind.size(), f.z + 0.55 * f.kind.size(), -0.45, 0.0, 0.0)
+    let front = g.fx.beside(math.Vec3.new(f.x, f.y + 0.85 * f.kind.size(), f.z), 0.0, 0.55 * f.kind.size())
+    let face = facing(g, front.x, front.y, front.z)
     if f.property is .Any {
         // +- any -+ on top, and plain below.
         let top = "+- any -+"
@@ -383,7 +406,9 @@ priv fn Scene.put_property(mut s: Scene, g: pipe.sim.Game, f: pipe.sim.Foe, i: u
 priv fn Scene.put_hero(mut s: Scene, g: pipe.sim.Game, dt: f32) {
     let p = g.player
     let t = g.now
-    let facing = if std.f32.sin(p.aim) < -0.15 { -OPEN_STANCE } else { OPEN_STANCE }
+    let facing = if std.f32.sin(p.aim - g.fx.turn) < -0.15 { -OPEN_STANCE } else { OPEN_STANCE }
+    // Seen from behind, a hero faces where they run.
+    if !g.map.is_today() { facing *= 0.35 }
     s.stance += (facing - s.stance) * std.f32.min(1.0, dt * 18.0)
     let turn = s.stance
     let pace = std.f32.min(1.0, std.f32.hypot(p.vx, p.vz) / 2.5)
@@ -455,7 +480,7 @@ priv fn Scene.put_enforce(mut s: Scene, g: pipe.sim.Game, feet: math.Mat4, turn:
                 let q = std.f32.fract(s.noise[n + 1300] + beat * 0.381_966)
                 let y = from.y - q * 1.9
                 let c = if i % 9 < 5 { pipe.fx.Tint.hex(pipe.symbols.ENFORCE, 1.25) } else if i % 9 < 7 { pipe.fx.Tint.hex(0xffc9ae, 1.0) } else { pipe.fx.Tint.hex(0xff1626, 1.4) }
-                if y > 0.1 { s.glyph(turned(from.x + (s.noise[n + 1340] - 0.5) * (0.3 + q * 0.8), y, from.z + 0.2, -0.45, 0.0, 0.0), (0.42 - 0.2 * q) * k, s.junk(g, n + 1380, BEATS), c) }
+                if y > 0.1 { s.glyph(facing(g, from.x + (s.noise[n + 1340] - 0.5) * (0.3 + q * 0.8), y, from.z + 0.2), (0.42 - 0.2 * q) * k, s.junk(g, n + 1380, BEATS), c) }
             }
         }
     }
@@ -489,11 +514,11 @@ priv fn Scene.put_search(mut s: Scene, g: pipe.sim.Game, gem: math.Vec3, charge:
     let pink = pipe.fx.Tint.hex(pipe.symbols.LOOKER, 0.6 + 0.7 * charge)
     let gap = 9.0 / SEARCH.len().to_f32()
     let typed = (charge * 1.25 * SEARCH.len().to_f32()).to_u64()
-    let back = pipe.symbols.reads_back(p.aim)
+    let back = pipe.symbols.reads_back(p.aim - g.fx.turn)
     for i in 0..std.num.min(typed, SEARCH.len()) {
         let d = 2.0 + i.to_f32() * gap
         let code = SEARCH.byte(if back { SEARCH.len() - 1 - i } else { i }).to_u32()
-        s.glyph(turned(p.x + ux * d, 1.95, p.z + uz * d + pipe.symbols.IN_FRONT, -0.45, 0.0, 0.0), 0.5 * k, code, pink)
+        s.glyph(facing_near(g, p.x + ux * d, 1.95, p.z + uz * d), 0.5 * k, code, pink)
     }
     let beat = std.f32.floor(p.t * BEATS) / BEATS
     for i in 0..34u64 {
@@ -502,7 +527,7 @@ priv fn Scene.put_search(mut s: Scene, g: pipe.sim.Game, gem: math.Vec3, charge:
         let r = (1.0 - q) * (1.1 + s.noise[i + 480]) * k
         if q < charge * 1.6 {
             let c = if i % 9 < 5 { pink } else if i % 9 < 7 { pipe.fx.Tint.hex(0xffc9ae, 1.0) } else { pipe.fx.Tint.hex(0xff1626, 1.4) }
-            s.glyph(turned(gem.x + ca * r, gem.y + sa * r, gem.z + 0.2, -0.45, 0.0, 0.0), (0.14 + 0.2 * (1.0 - q)) * k, s.junk(g, i + 900, BEATS), c)
+            s.glyph(facing(g, gem.x + ca * r, gem.y + sa * r, gem.z + 0.2), (0.14 + 0.2 * (1.0 - q)) * k, s.junk(g, i + 900, BEATS), c)
         }
     }
 }
@@ -519,11 +544,11 @@ priv fn Scene.put_stream(mut s: Scene, g: pipe.sim.Game) {
     s.put(.Rod, turned(p.x + ux * 1.75, 1.8, p.z + uz * 1.75, 0.0, p.aim, 0.0).mul(scaled(core, core, long)), pipe.fx.Tint.hex(0xff4fc8, 0.7 * fade), 0.0)
     let pink = pipe.fx.Tint.hex(pipe.symbols.LOOKER, 1.25)
     let bone = pipe.fx.Tint.hex(0xffc9ae, 1.15)
-    let back = pipe.symbols.reads_back(p.aim)
+    let back = pipe.symbols.reads_back(p.aim - g.fx.turn)
     let len = RESULTS.len()
     for lane in 0..3u64 {
         let size = (if lane == 1 { 0.62 } else { 0.42 }) * k
-        let gap = pipe.symbols.spacing(p.aim, size)
+        let gap = pipe.symbols.spacing(p.aim - g.fx.turn, size)
         let run = p.t * (if lane == 1 { 15.0 } else { 21.0 }) / gap
         let first = std.f32.floor(run)
         let y = 2.0 + (lane.to_f32() - 1.0) * 0.56 * k
@@ -534,7 +559,7 @@ priv fn Scene.put_stream(mut s: Scene, g: pipe.sim.Game) {
                 // It breaks up as it goes out.
                 let lost = fade < 1.0 && s.noise[c * 11 + lane * 5] > fade
                 let code = if lost { s.junk(g, c + lane * 60, BEATS) } else { RESULTS.byte(if back { len - 1 - n } else { n }).to_u32() }
-                s.glyph(turned(p.x + ux * (1.75 + d), y, p.z + uz * (1.75 + d) + pipe.symbols.IN_FRONT, -0.45, 0.0, 0.0), size * (0.4 + 0.6 * fade), code, dimmed(if lane == 1 { bone } else { pink }, 0.3 + 0.7 * fade))
+                s.glyph(facing_near(g, p.x + ux * (1.75 + d), y, p.z + uz * (1.75 + d)), size * (0.4 + 0.6 * fade), code, dimmed(if lane == 1 { bone } else { pink }, 0.3 + 0.7 * fade))
             }
         }
     }
@@ -546,7 +571,7 @@ priv fn Scene.put_stream(mut s: Scene, g: pipe.sim.Game) {
         let r = (0.45 + 0.6 * s.noise[i + 780]) * k
         if d < long && s.noise[i + 930] < fade {
             let c = if i % 9 < 5 { pink } else if i % 9 < 7 { bone } else { pipe.fx.Tint.hex(0xff1626, 1.4) }
-            s.glyph(turned(p.x + ux * (1.75 + d) + uz * ca * r, 1.8 + sa * r, p.z + uz * (1.75 + d) - ux * ca * r, -0.45, 0.0, 0.0), (0.22 + 0.24 * s.noise[i + 1080]) * k, s.junk(g, i + 1230, BEATS), c)
+            s.glyph(facing(g, p.x + ux * (1.75 + d) + uz * ca * r, 1.8 + sa * r, p.z + uz * (1.75 + d) - ux * ca * r), (0.22 + 0.24 * s.noise[i + 1080]) * k, s.junk(g, i + 1230, BEATS), c)
         }
     }
 }
@@ -597,11 +622,11 @@ priv fn Scene.put_symbols(mut s: Scene, g: pipe.sim.Game) {
             if b.code == 0 {
                 // Shown where it was at the last beat, so it stutters.
                 let p = b.pos.add(b.vel.scale(b.life - beat / 22.0))
-                s.glyph(turned(p.x, p.y, p.z, -0.45, 0.0, 0.0), b.size * (0.4 + 0.6 * k), 33 + (n * 93.0).to_u32(), dimmed(b.tint, std.f32.min(1.0, k * 2.5)))
+                s.glyph(facing(g, p.x, p.y, p.z), b.size * (0.4 + 0.6 * k), 33 + (n * 93.0).to_u32(), dimmed(b.tint, std.f32.min(1.0, k * 2.5)))
             } else {
                 // Words hold until they start to go, then lose letters.
                 let code = if k < 0.45 && n > 0.5 { 33 + (n * 93.0).to_u32() } else { b.code }
-                s.glyph(turned(b.pos.x, b.pos.y, b.pos.z, -0.45, 0.0, 0.0), b.size, code, dimmed(b.tint, std.f32.min(1.0, k * 4.0)))
+                s.glyph(facing(g, b.pos.x, b.pos.y, b.pos.z), b.size, code, dimmed(b.tint, std.f32.min(1.0, k * 4.0)))
             }
         }
     }
@@ -615,4 +640,74 @@ priv fn Scene.put_reflections(mut s: Scene, g: pipe.sim.Game) {
     s.on_floor(.Pool, pipe.room.BREACH_X, 0.06, -0.9, 4.6, 8.0, pipe.fx.Tint.hex(0xff0f20, breach), 0.0)
     s.put(.Pool, at(pipe.room.BREACH_X, 1.9, pipe.room.WALL_Z + 0.9).mul(scaled(7.0, 6.0, 1.0)), pipe.fx.Tint.hex(0xff0f20, breach * 0.55), 0.0)
     if !(g.phase is .Ready) && g.stage.hero { s.on_floor(.Pool, g.player.x, 0.065, g.player.z + 0.5, 3.2, 2.4, pipe.fx.Tint.hex(g.player.hero.color(), 0.22), 0.0) }
+}
+
+// Prototype: the grey map.
+
+priv fn grey(k: f32) -> pipe.fx.Tint { pipe.fx.Tint { r: k, g: k, b: k * 1.04 } }
+
+priv fn Scene.build_map(mut s: Scene, g: pipe.sim.Game, dt: f32, aspect: f32, calm: bool) {
+    let f = g.feel
+    let c = g.cam
+    // Before a run the camera drifts round the start.
+    if g.phase is .Ready { c.turn += std.f32.sin(g.now * 0.2) * 0.25 }
+    let power = g.fx.shake * g.fx.shake * (if calm { 0.05 } else { 0.5 * std.f32.min(2.0, pipe.fx.combo_shake(g.streak)) })
+    // A close camera needs less of it.
+    let close = std.f32.min(1.0, f.back / 8.0)
+    power *= close
+    let kick = g.fx.kick.scale((if calm { 0.05 } else { 0.7 }) * close)
+    let (sx, sz) = c.to_map(std.f32.sin(g.now * 71.0) * power, 0.0)
+    let sy = std.f32.sin(g.now * 83.0 + 2.0) * power
+    let roll = std.f32.sin(g.now * 57.0 + 1.0) * power * 0.04
+    let eye = c.eye(f).add(math.Vec3.new(sx + kick.x, sy, sz + kick.y))
+    let focus = c.focus(f).add(math.Vec3.new(sx * 0.5 + kick.x, sy * 0.5, sz * 0.5 + kick.y))
+    let (rx, rz) = c.to_map(std.f32.sin(roll), 0.0)
+    let view = math.Mat4.look_at_rh(eye, focus, math.Vec3.new(rx, std.f32.cos(roll), rz))
+    let clip = math.Mat4.perspective_rh_no(f.fov * (1.0 + f.widen * c.widen), aspect, 0.4, 140.0).mul(view)
+    s.set_camera(g, clip, eye, calm)
+    s.put_blocks(g)
+    s.put_hero(g, dt)
+    s.put_foes(g)
+    s.put_effects(g)
+    s.on_floor(.Pool, g.player.x, 0.065, g.player.z, 3.4, 3.0, pipe.fx.Tint.hex(g.player.hero.color(), 0.3), 0.0)
+}
+
+priv fn Scene.put_blocks(mut s: Scene, g: pipe.sim.Game) {
+    let p = g.player
+    // Checked floor, so speed can be read.
+    for a in g.map.floors {
+        let nx = std.f32.max(1.0, std.f32.round(a.hw * 0.8)).to_u32()
+        let nz = std.f32.max(1.0, std.f32.round(a.hd * 0.8)).to_u32()
+        let w = a.hw * 2.0 / nx.to_f32()
+        let d = a.hd * 2.0 / nz.to_f32()
+        for ix in 0..nx {
+            for iz in 0..nz {
+                let x = a.x - a.hw + (ix.to_f32() + 0.5) * w
+                let z = a.z - a.hd + (iz.to_f32() + 0.5) * d
+                if std.f32.hypot(x - p.x, z - p.z) < 42.0 {
+                    s.put(.Cube, at(x, -0.1, z).mul(scaled(w, 0.2, d)), grey(if (ix + iz) % 2 == 0 { 0.2 } else { 0.25 }), 0.0)
+                }
+            }
+        }
+    }
+    s.put(.Cube, at(pipe.map.OX, -6.0, pipe.map.OZ).mul(scaled(190.0, 0.4, 190.0)), grey(0.1), 0.0)
+    for b in g.map.blocks {
+        if b.far {
+            s.put(.Cube, at(b.x, b.h * 0.5 - 3.0, b.z).mul(scaled(b.hw * 2.0, b.h + 6.0, b.hd * 2.0)), grey(0.3), 0.0)
+            continue
+        }
+        // Sinks out of the way while it hides the hero.
+        let h = b.h + (0.3 - b.h) * b.sink
+        if std.f32.hypot(std.f32.max(0.0, std.f32.abs(b.x - p.x) - b.hw), std.f32.max(0.0, std.f32.abs(b.z - p.z) - b.hd)) < 42.0 {
+            let tone: f32 = if b.low { 0.44 } else { 0.34 }
+            s.put(.Cube, at(b.x, h * 0.5, b.z).mul(scaled(b.hw * 2.0, h, b.hd * 2.0)), grey(tone), 0.0)
+        }
+    }
+    for i in 0..g.map.breaches.len() {
+        let b: pipe.map.Breach = g.map.breaches[i]
+        let red = pipe.fx.Tint.hex(0xff1626, if g.pack > 0 && g.mouth == i { 2.0 } else { 0.8 })
+        let yaw = std.f32.atan2(b.ux, b.uz)
+        s.put(.Streak, turned(b.x - b.ux * 0.4, 1.1, b.z - b.uz * 0.4, 0.0, yaw, 0.0).mul(scaled(2.4, 2.2, 0.12)), red, 0.0)
+        s.on_floor(.Pool, b.x + b.ux, 0.06, b.z + b.uz, 5.0, 5.0, pipe.fx.Tint.hex(0xff1626, 0.35), 0.0)
+    }
 }
