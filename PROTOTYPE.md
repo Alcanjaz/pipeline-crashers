@@ -411,7 +411,7 @@ Set by the agent and played as they are. The owner likes the arena:
 |---|---|
 | Looks ahead of a running hero | 0.8 m |
 | Leans to the crowd | 16% of the way to its middle |
-| Attacks look for an error | Lin 5.2 m, Enforce 6 m, Looker 10 m away, 1.0 radian to each side |
+| Attacks look for an error | Lin 5.2 m, Enforce 7.9 m, Looker 10 m away, 1.0 radian to each side |
 | Slow motion on the last error of a wave | 0.45 s at 0.3 speed |
 | Attack out of a dash / landing / blink | after 0.15 s / 0.05 s after landing / 0.11 s |
 | Looker's charge after a blink | 0.16 s instead of 0.38 s |
@@ -421,7 +421,7 @@ Set by the agent and played as they are. The owner likes the arena:
 
 - **Camera** (`src/cam.blood`): running sideways brings it round. With errors within 9.5 m it turns towards the crowd instead, once its middle is more than 0.35 radians off. The stick always goes the way the camera looks.
 - **Walls** (`src/map.blood`): errors walk straight at the hero when nothing is in the way, and otherwise follow a map of steps that is redone five times a second. Attacks don't go through walls, but do go over low cover. Dashes, jumps and blinks cross low cover and always end on free floor. Anything tall between the camera and the hero sinks.
-- **Attacks** (`src/sim.blood`): with the stick at rest, attacks turn to the nearest error. The rapid move can now also interrupt Looker's charge.
+- **Attacks** (`src/sim.blood`): with the stick at rest, Lin and Enforce turn to the nearest error, and Looker to the line with the most errors. Enforce leaps onto the thickest group and steps in to shoot, and Looker sweeps the blast and blinks short of a crowd. The intro keeps their older, fixed moves, because its shots are framed on them. The rapid move can now also interrupt Looker's charge.
 - **Errors** come in packs of four from one breach, mostly from ahead. The breach flares up half a second before the first one comes out. Red arrows at the edge of the screen point to the ones out of view.
 - **Clock:** unchanged. Errors come to the hero, so no time is lost walking.
 - **Reduce flashing and shake** halves the turning, and turns off the slow motion, the moves in and the widening.
