@@ -121,6 +121,114 @@ test "Looker is the slowest and blinks out of trouble" {
     assert g.player.x < -4.5
 }
 
+test "Enforce leaps onto the thickest group, not the nearest error" {
+    let g = arena(.Enforce)
+    g.foes.push(dummy(.Bug, 0.0, -3.5))
+    for z in [5.4f32, 6.2, 7.0] { g.foes.push(dummy(.Bug, 1.0, z)) }
+    g.tick(FRAME, press(false, true, false))
+    while g.player.beat == 0 { g.tick(FRAME, nothing()) }
+    assert g.player.z > 3.5
+    assert !was_hit(g.foes[0])
+    for i in 1..4u64 { assert was_hit(g.foes[i]) }
+}
+
+test "Enforce stays put when he is already in the middle of them, and with nobody in reach" {
+    let g = arena(.Enforce)
+    for x in [1.6f32, -1.6] { g.foes.push(dummy(.Bug, x, 0.0)) }
+    g.foes.push(dummy(.Bug, 0.0, 6.0))
+    g.tick(FRAME, press(false, true, false))
+    assert std.f32.hypot(g.player.to_x, g.player.to_z) < 0.1
+    let h = arena(.Enforce)
+    h.tick(FRAME, press(false, true, false))
+    assert std.f32.hypot(h.player.to_x, h.player.to_z) < 0.1
+}
+
+test "a leap goes where the stick points, even away from them" {
+    let g = arena(.Enforce)
+    for x in [3.0f32, 3.8] { g.foes.push(dummy(.Bug, x, 0.0)) }
+    g.tick(FRAME, pipe.sim.Input { x: -1.0, rapid: true })
+    assert std.f32.abs(g.player.to_x + 4.2) < 0.3
+}
+
+test "Enforce steps in when an error is just out of range, and only then" {
+    let g = arena(.Enforce)
+    g.foes.push(dummy(.Block, 7.3, 0.0))
+    g.tick(FRAME, press(true, false, false))
+    assert !was_hit(g.foes[0])
+    let far: f32 = 0.0
+    for _ in 0..12u32 {
+        g.tick(FRAME, nothing())
+        far = std.f32.max(far, g.player.x)
+    }
+    assert far > 1.5
+    assert was_hit(g.foes[0])
+    assert g.player.charges[1] == 1
+    let h = arena(.Enforce)
+    h.foes.push(dummy(.Block, 4.0, 0.0))
+    h.tick(FRAME, press(true, false, false))
+    assert was_hit(h.foes[0])
+    assert h.player.x < 0.1
+}
+
+test "Looker's blast takes the line with the most errors, not the nearest one" {
+    let g = arena(.Looker)
+    g.foes.push(dummy(.Bug, 0.0, -3.0))
+    for z in [4.5f32, 6.0, 7.5] { g.foes.push(dummy(.Bug, 0.0, z)) }
+    g.tick(FRAME, press(true, false, false))
+    hold(mut g, nothing(), 0.9)
+    assert !was_hit(g.foes[0])
+    for i in 1..4u64 { assert was_hit(g.foes[i]) }
+}
+
+test "the stick sweeps a burning blast, and what it sweeps over counts for the combo once" {
+    let g = arena(.Looker)
+    g.player.act = .Charge
+    g.foes.push(dummy(.Bug, 6.0, 0.0))
+    while !(g.player.act is .Beam) { g.tick(FRAME, nothing()) }
+    let from = g.player.aim
+    g.foes.push(dummy(.Bug, 6.0, 1.7))
+    while g.player.act is .Beam { g.tick(FRAME, pipe.sim.Input { z: 1.0 }) }
+    assert from - g.player.aim > 0.3
+    assert was_hit(g.foes[1])
+    assert g.streak == 2
+}
+
+test "Looker blinks short of a crowd, and arrives facing it" {
+    let g = arena(.Looker)
+    for z in [-0.4f32, 0.4] { g.foes.push(dummy(.Bug, 9.0, z)) }
+    g.tick(FRAME, pipe.sim.Input { x: 1.0, rapid: true })
+    hold(mut g, nothing(), 0.2)
+    let gap = g.foes[0].x - g.player.x
+    assert gap > 2.0 && gap < 4.5
+    assert std.f32.abs(g.player.aim - EAST) < 0.4
+}
+
+test "Looker blinks through a crowd that is too close, and turns round" {
+    let g = arena(.Looker)
+    for x in [2.5f32, 3.2] { g.foes.push(dummy(.Bug, x, 0.0)) }
+    g.tick(FRAME, pipe.sim.Input { x: 1.0, rapid: true, action: true })
+    hold(mut g, pipe.sim.Input { x: 1.0, action: true }, 0.5)
+    assert g.player.x > 6.0
+    assert was_hit(g.foes[0])
+    assert was_hit(g.foes[1])
+}
+
+test "a landing keeps some speed, and walls still hold" {
+    let g = arena(.Enforce)
+    g.tick(FRAME, pipe.sim.Input { x: 1.0, rapid: true })
+    while g.player.beat == 0 { g.tick(FRAME, nothing()) }
+    let x = g.player.x
+    // The freeze on impact takes some of this.
+    hold(mut g, nothing(), 0.35)
+    assert g.player.x > x + 0.2
+    g.player.x = 22.0
+    g.player.rapid[1] = 0.0
+    hold(mut g, nothing(), 0.3)
+    g.tick(FRAME, pipe.sim.Input { x: 1.0, rapid: true })
+    hold(mut g, pipe.sim.Input { x: 1.0 }, 1.0)
+    assert g.player.x <= 22.51
+}
+
 test "attacks go the way the stick points" {
     let g = arena(.Enforce)
     g.foes.push(dummy(.Bug, -3.0, 0.0))

@@ -48,7 +48,7 @@ pub struct Actor {
 pub fn Actor.new() -> Actor { Actor {} }
 
 priv fn number(m: pipe.sim.Move) -> u32 {
-    match m { .Run => 0, .Drop => 1, .Cut => 2, .Dash => 3, .Shoot => 4, .Jump => 5, .Charge => 6, .Beam => 7, .Blink => 8 }
+    match m { .Run => 0, .Drop => 1, .Cut => 2, .Dash => 3, .Shoot => 4, .Jump => 5, .Charge => 6, .Beam => 7, .Blink => 8, .Step => 9 }
 }
 
 priv const SPIN: f32 = 0.3
@@ -116,6 +116,9 @@ pub fn Actor.follow(a0: Actor, g: pipe.sim.Game, stance: f32, size: f32, wide: f
         } else if p.act is .Jump {
             a.squash = Spring { x: -0.25, v: 9.0 }
             a.lean.v += 2.5
+        } else if p.act is .Step {
+            a.squash = Spring { x: 0.1, v: -3.0 }
+            a.lean.v += 5.0
         } else if p.act is .Shoot {
             a.squash = Spring { x: -0.16, v: 0.0 }
             a.lean.v -= 2.6
@@ -173,6 +176,7 @@ pub fn Actor.follow(a0: Actor, g: pipe.sim.Game, stance: f32, size: f32, wide: f
     let side_lean = -0.16 * go * std.f32.sin(a.heading)
     if p.act is .Dash { lean = 0.62 }
     if p.act is .Jump { lean = if p.t < 0.3 { 0.2 } else if p.t < 0.55 { 0.42 } else { 0.3 } }
+    if p.act is .Step { lean = 0.4 }
     if p.act is .Charge { lean = -0.16 }
     if p.act is .Beam { lean = -0.1 + 0.03 * std.f32.sin(g.now * 70.0) }
     if over { lean = if floats { 0.5 } else { 0.62 } }
@@ -229,7 +233,7 @@ pub fn Actor.follow(a0: Actor, g: pipe.sim.Game, stance: f32, size: f32, wide: f
         a.arm_yaw = still(ahead)
         let loading = if p.charges[1] == 0 { std.f32.sin(g.reload_progress(.Enforce) * HALF) } else { 0.0 }
         let pitch: f32 = 0.08 + 0.7 * loading + 0.07 * std.f32.abs(ss) * go + 0.02 * breath
-        if p.act is .Shoot { pitch = 0.0 }
+        if p.act is .Shoot | .Step { pitch = 0.0 }
         if in_air { pitch = 0.45 }
         if won { pitch = -1.0 }
         if over { pitch = 0.85 }
@@ -319,6 +323,10 @@ priv fn pipe.scene.Scene.put_steps(mut s: pipe.scene.Scene, g: pipe.sim.Game, mo
         let out = 0.1 * k * (1.0 - a.pace) + k * std.f32.max(0.0, -a.squash.x) * 0.7
         if p.act is .Dash {
             swing = if side == 0 { -0.95 } else { 1.15 }
+            fold = 0.0
+            brace = 0.0
+        } else if p.act is .Step {
+            swing = if side == 0 { -0.75 } else { 0.7 }
             fold = 0.0
             brace = 0.0
         } else if p.act is .Cut || a.hold > 0.0 {

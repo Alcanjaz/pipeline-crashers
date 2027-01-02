@@ -10,7 +10,7 @@ priv const MAX_FOES: u64 = 16
 @derive(Copy, Eq) pub enum Phase { Ready, Playing, Cleared, TimedOut }
 @derive(Copy, Eq) pub enum Hero { Lin, Enforce, Looker }
 @derive(Copy, Eq) pub enum Kind { Mite, Bug, Block, Smell }
-@derive(Copy, Eq) pub enum Move { Run, Drop, Cut, Dash, Shoot, Jump, Charge, Beam, Blink }
+@derive(Copy, Eq) pub enum Move { Run, Drop, Cut, Dash, Step, Shoot, Jump, Charge, Beam, Blink }
 
 pub fn Hero.slot(h: Hero) -> u64 { match h { .Lin => 0, .Enforce => 1, .Looker => 2 } }
 pub fn Hero.next(h: Hero) -> Hero { match h { .Lin => .Enforce, .Enforce => .Looker, .Looker => .Lin } }
@@ -110,6 +110,8 @@ pub struct Foe {
     property: Property = .Clean
     /// Seconds left of the bump after a blocked hit.
     blocked: f32 = 0.0
+    /// Whether the blast now burning already counted as a hit on it.
+    burnt: bool = false
 }
 
 pub const WINDUP: f32 = 0.55
@@ -136,6 +138,8 @@ pub struct Player {
     recoil: f32 = 0.0
     /// a slide towards the error being slashed, and a faster blast after a blink.
     push_x: f32 = 0.0, push_z: f32 = 0.0, push_left: f32 = 0.0, quick: bool = false
+    /// How far Enforce steps in before this shot.
+    stride: f32 = 0.0
 }
 
 /// What the page directs while the intro plays: no clock, no waves, and nobody wins or loses.
@@ -651,6 +655,7 @@ priv fn Game.strike(mut g: Game, i: u64, power: f32, ux: f32, uz: f32, force: f3
         let tint = pipe.fx.Tint.hex(guard.color(), 1.6)
         if guard.breaker() == g.player.hero {
             f.property = .Clean
+            f.burnt = true
             f.flash = 0.1
             f.flash_power = 1.0
             f.windup = 0.0
@@ -682,7 +687,8 @@ priv fn Game.strike(mut g: Game, i: u64, power: f32, ux: f32, uz: f32, force: f3
     let weak = factor < 0.5
     f.hp -= amount
     // One blast is one hit on each error, however long it burns.
-    if !(g.player.act is .Beam && g.player.beat > 1) { g.count_hit() }
+    if !(g.player.act is .Beam && f.burnt) { g.count_hit() }
+    f.burnt = true
     f.flash = 0.1
     f.flash_power = if weak { 0.3 } else { 1.0 }
     f.windup = 0.0
@@ -857,6 +863,7 @@ priv fn Game.step_player(mut g: Game, dt: f32) {
         else if g.rapid_wish > 0.0 && g.player.rapid[s] <= 0.0 { g.start_rapid(steering) }
         else if wants && g.player.charges[s] > 0 {
             if steering { g.player.aim = std.f32.atan2(g.held.x, g.held.z) }
+            // Fresh out of a blink, the blast finds the crowd by itself.
             g.player.quick = g.player.act is .Blink
             g.start_action()
         }
@@ -867,7 +874,7 @@ priv fn Game.step_player(mut g: Game, dt: f32) {
         else if (g.action_wish > 0.0 || g.held.action) && g.player.charges[s] > 0 { g.start_action() }
     } else if (g.player.act is .Cut | .Shoot | .Charge) && g.rapid_wish > 0.0 && g.player.rapid[s] <= 0.0 { g.start_rapid(steering) }
     let pace: f32 = match g.player.act { .Run => 1.0, .Cut => 0.55, .Shoot => 0.4, .Charge => 0.3, _ => 0.0 }
-    if g.player.act is .Cut | .Shoot | .Charge { pace = std.f32.max(pace, g.feel.pace) }
+    if g.player.act is .Cut | .Shoot | .Charge || g.landed() { pace = std.f32.max(pace, g.feel.pace) }
     let top = hero.speed() * g.feel.speed * pace
     let want_x = if steering { g.held.x * top } else { 0.0 }
     let want_z = if steering { g.held.z * top } else { 0.0 }
@@ -890,14 +897,15 @@ priv fn Game.step_player(mut g: Game, dt: f32) {
         },
         .Cut => g.step_cut(),
         .Dash => g.step_dash(),
+        .Step => g.step_in(dt),
         .Shoot => g.step_shoot(),
         .Jump => g.step_jump(),
         .Charge => { if g.player.t > (if g.player.quick { 0.16 } else { 0.38 }) { g.fire_beam() } },
-        .Beam => g.step_beam(),
+        .Beam => g.step_beam(dt),
         .Blink => g.step_blink(),
     }
     // Leaps end on free floor, and may pass over low cover on the way.
-    if !(g.player.act is .Dash | .Jump | .Blink) {
+    if !(g.player.act is .Dash | .Jump | .Blink) || g.landed() {
         let (x, z) = g.map.slide(g.player.x, g.player.z, BODY)
         g.player.x = x
         g.player.z = z
@@ -914,21 +922,103 @@ priv fn Game.chains(g: Game) -> bool {
     }
 }
 
-/// how far Lin slides into this slash, to end up in front of the error ahead.
-priv fn Game.lunge(g: Game) -> f32 {
+/// Whether a jump or a blink is over, and the hero is only recovering from it.
+priv fn Game.landed(g: Game) -> bool { g.player.act is .Jump | .Blink && g.player.beat > 0 }
+
+/// How far the nearest error ahead is, or 99 with none.
+priv fn Game.nearest_ahead(g: Game, half_angle: f32) -> f32 {
     let p = g.player
-    let best = 0.35
     let near: f32 = 99.0
     for f in g.foes {
         let dx = f.x - p.x
         let dz = f.z - p.z
+        if std.f32.abs(angle_between(std.f32.atan2(dx, dz), p.aim)) < half_angle { near = std.f32.min(near, std.f32.hypot(dx, dz)) }
+    }
+    near
+}
+
+/// how far Lin slides into this slash, to end up in front of the error ahead.
+priv fn Game.lunge(g: Game) -> f32 {
+    let d = g.nearest_ahead(0.5)
+    if d > 90.0 { 0.35 } else { std.f32.clamp(d - 1.4, 0.1, g.feel.lunge) }
+}
+
+/// Where Enforce's leap should come down: on the thickest group he can reach, ahead of the stick or all round when it is at rest.
+/// With nothing in reach he goes where the stick points.
+priv fn Game.aim_leap(mut g: Game, steering: bool) {
+    let p = g.player
+    // The intro's shots are framed on a leap of this length.
+    let plain: f32 = if steering { 4.2 } else { 0.0 }
+    g.set_landing(plain)
+    if g.stage.on { return }
+    let best = if steering { 0.0 } else { g.crowd_at(p.x, p.z) }
+    for f in g.foes {
+        // A little ahead of them, because they keep walking while he is in the air.
+        let dx = f.x + f.vx * 0.3 - p.x
+        let dz = f.z + f.vz * 0.3 - p.z
         let d = std.f32.hypot(dx, dz)
-        if d < near && std.f32.abs(angle_between(std.f32.atan2(dx, dz), p.aim)) < 0.5 {
-            near = d
-            best = std.f32.clamp(d - 1.4, 0.1, g.feel.lunge)
+        let way = std.f32.atan2(dx, dz)
+        let off = std.f32.abs(angle_between(way, p.aim))
+        if d > 0.3 && d < g.feel.leap + 1.5 && (!steering || off < g.feel.cone) {
+            let (x, z) = g.map.landing(p.x, p.z, dx / d, dz / d, std.f32.min(d, g.feel.leap), BODY)
+            let score = g.crowd_at(x, z) - d * 0.05 - (if steering { off * 1.5 } else { 0.0 })
+            if score > best {
+                best = score
+                g.player.to_x = x
+                g.player.to_z = z
+                g.player.aim = way
+            }
         }
     }
-    best
+}
+
+/// How many errors a landing here would launch. The close ones count in full.
+priv fn Game.crowd_at(g: Game, x: f32, z: f32) -> f32 {
+    let sum: f32 = 0.0
+    for f in g.foes {
+        let d = std.f32.hypot(f.x + f.vx * 0.3 - x, f.z + f.vz * 0.3 - z)
+        if d < SLAM_REACH && g.map.clear_way(x, z, f.x, f.z, 0.0, true) { sum += if d < SLAM_CORE { 1.0 } else { 0.5 } }
+    }
+    sum
+}
+
+/// Where the blink ends. It stops short of the crowd ahead. When they are too close for that, it goes through them and out the other side.
+priv fn Game.aim_blink(mut g: Game) {
+    let near = g.nearest_ahead(0.45)
+    let short = near - g.feel.stand_off
+    g.set_landing(if short > 2.5 { std.f32.min(short, g.feel.blink) } else { g.feel.blink })
+}
+
+/// Turns Looker to the line with the most errors on it. `all_round` looks behind too, otherwise only near the way the stick points.
+/// Returns whether there was one.
+priv fn Game.line_up(mut g: Game, all_round: bool) -> bool {
+    let p = g.player
+    let best: f32 = -99.0
+    let aim = p.aim
+    for f in g.foes {
+        let dx = f.x - p.x
+        let dz = f.z - p.z
+        let d = std.f32.hypot(dx, dz)
+        let way = std.f32.atan2(dx, dz)
+        let off = std.f32.abs(angle_between(way, p.aim))
+        if d < 10.0 && (all_round || off < g.feel.cone) {
+            let (ux, uz) = std.f32.sin_cos(way)
+            let score = d * -0.05 - off * (if all_round { 0.3 } else { 2.0 })
+            for o in g.foes {
+                let ox = o.x - p.x
+                let oz = o.z - p.z
+                let ahead = ox * ux + oz * uz
+                let across = std.f32.abs(ox * uz - oz * ux)
+                if ahead > 0.0 && ahead < BEAM_REACH && across < BEAM_WIDTH + 0.4 * o.kind.size() && g.map.clear_way(p.x, p.z, o.x, o.z, 0.0, true) { score += 1.0 }
+            }
+            if score > best {
+                best = score
+                aim = way
+            }
+        }
+    }
+    g.player.aim = aim
+    best > -90.0
 }
 
 priv fn Game.swap_hero(mut g: Game) {
@@ -955,12 +1045,17 @@ priv fn Game.start_action(mut g: Game) {
             g.begin(.Cut)
         },
         .Enforce => {
-            g.assist(6.0)
-            g.begin(.Shoot)
+            g.assist(if g.stage.on { 6.0 } else { SHOT_REACH + g.feel.stride })
+            let near = g.nearest_ahead(0.5)
+            let short = near - SHOT_REACH
+            g.player.stride = std.f32.min(short + 0.6, g.feel.stride)
+            if !g.stage.on && short > 0.0 && short < g.feel.stride { g.begin(.Step) } else { g.begin(.Shoot) }
         },
         .Looker => {
             g.events |= EVENT_CHARGE
             g.begin(.Charge)
+            // The search is typed along the line it is going to take.
+            if !g.stage.on && std.f32.hypot(g.held.x, g.held.z) < 0.18 { let _ = g.line_up(true) }
         },
     }
 }
@@ -974,12 +1069,12 @@ priv fn Game.start_rapid(mut g: Game, steering: bool) {
         g.events |= EVENT_DASH
         g.begin(.Dash)
     } else if hero is .Enforce {
-        g.set_landing(if steering { 4.2 } else { 0.0 })
+        g.aim_leap(steering)
         g.events |= EVENT_JUMP
         pipe.symbols.takeoff(mut g.fx, g.player.x, g.player.z)
         g.begin(.Jump)
     } else {
-        g.set_landing(5.0)
+        g.aim_blink()
         g.events |= EVENT_BLINK
         g.begin(.Blink)
     }
@@ -1058,6 +1153,20 @@ priv fn Game.step_dash(mut g: Game) {
 priv const BLAST_SIZE: f32 = 1.25
 priv const KNOCKBACK: f32 = 1.25
 
+/// How far the shotgun hits.
+priv const SHOT_REACH: f32 = 5.4
+priv const STEP_SECONDS: f32 = 0.11
+
+/// A heavy step forward when the error is just out of range, then the shot.
+priv fn Game.step_in(mut g: Game, dt: f32) {
+    if g.player.t <= 0.0 { return }
+    let (ux, uz) = std.f32.sin_cos(g.player.aim)
+    let part = std.f32.min(dt, std.f32.max(0.0, STEP_SECONDS - (g.player.t - dt))) / STEP_SECONDS
+    g.player.x += ux * g.player.stride * part
+    g.player.z += uz * g.player.stride * part
+    if g.player.t >= STEP_SECONDS { g.begin(.Shoot) }
+}
+
 priv fn Game.step_shoot(mut g: Game) {
     if g.player.beat == 0 {
         g.player.beat = 1
@@ -1074,7 +1183,7 @@ priv fn Game.step_shoot(mut g: Game) {
             pos: math.Vec3.new(p.x, 1.5, p.z), vel: math.Vec3.new(g.rng.range(-1.0, 1.0), 6.0, 2.5)
             size: math.Vec3.new(0.1, 0.1, 0.24), spin_x: 12.0, spin_y: 7.0, life: 1.4, tint: pipe.fx.Tint.hex(0xd8a62a, 1.0), glow: 0.0
         })
-        g.sweep(5.4, 0.55, 3.0, 18.0 * knock, 3.0 + 2.5 * knock)
+        g.sweep(SHOT_REACH, 0.55, 3.0, 18.0 * knock, 3.0 + 2.5 * knock)
     }
     if g.player.t >= 0.32 { g.begin(.Run) }
 }
@@ -1137,17 +1246,33 @@ priv const JUMP_SECONDS: f32 = 0.55
 
 priv fn Game.step_jump(mut g: Game) {
     let p = g.player
-    let u = std.f32.min(1.0, p.t / JUMP_SECONDS)
-    g.player.x = std.f32.lerp(p.from_x, p.to_x, u)
-    g.player.z = std.f32.lerp(p.from_z, p.to_z, u)
-    g.player.y = std.f32.max(0.0, std.f32.sin(u * std.f32.PI) * 2.6)
-    if u >= 1.0 && p.beat == 0 {
-        g.player.beat = 1
-        g.player.y = 0.0
-        g.slam()
+    if p.beat == 0 {
+        let u = std.f32.min(1.0, p.t / JUMP_SECONDS)
+        g.player.x = std.f32.lerp(p.from_x, p.to_x, u)
+        g.player.z = std.f32.lerp(p.from_z, p.to_z, u)
+        g.player.y = std.f32.max(0.0, std.f32.sin(u * std.f32.PI) * 2.6)
+        if u >= 1.0 {
+            g.player.beat = 1
+            g.player.y = 0.0
+            g.keep_speed(g.feel.landing)
+            g.slam()
+        }
     }
     if p.t > 0.78 { g.begin(.Run) }
 }
+
+/// Some speed left at the end of a leap, the way it went.
+priv fn Game.keep_speed(mut g: Game, speed: f32) {
+    let p = g.player
+    let d = std.f32.hypot(p.to_x - p.from_x, p.to_z - p.from_z)
+    if d < 0.5 || g.stage.on { return }
+    g.player.vx = (p.to_x - p.from_x) / d * speed
+    g.player.vz = (p.to_z - p.from_z) / d * speed
+}
+
+/// How far a landing throws errors, and how close it hits them hardest.
+priv const SLAM_REACH: f32 = 3.6
+priv const SLAM_CORE: f32 = 2.3
 
 /// Enforce lands: everything close is launched away from the landing point.
 priv fn Game.slam(mut g: Game) {
@@ -1172,13 +1297,16 @@ priv fn Game.slam(mut g: Game) {
         let dx = f.x - p.x
         let dz = f.z - p.z
         let d = std.f32.max(0.001, std.f32.hypot(dx, dz))
-        if d < 3.6 { g.strike(i, if d < 2.3 { 4.0 } else { 2.0 }, dx / d, dz / d, 9.0, 8.0) }
+        if d < SLAM_REACH { g.strike(i, if d < SLAM_CORE { 4.0 } else { 2.0 }, dx / d, dz / d, 9.0, 8.0) }
     }
     g.clear_smashed()
 }
 
 priv fn Game.fire_beam(mut g: Game) {
-    g.assist(10.0)
+    let loose = std.f32.hypot(g.held.x, g.held.z) < 0.18
+    if g.stage.on { g.assist(10.0) }
+    else if !g.line_up(loose) && g.player.quick { let _ = g.line_up(true) }
+    for i in 0..g.foes.len() { g.foes[i].burnt = false }
     g.spend_charge()
     g.begin(.Beam)
     g.player.quick = false
@@ -1192,12 +1320,18 @@ priv fn Game.fire_beam(mut g: Game) {
 
 pub const BEAM_SECONDS: f32 = 0.45
 pub const BEAM_REACH: f32 = 11.0
+priv const BEAM_WIDTH: f32 = 0.7
 
-priv fn Game.step_beam(mut g: Game) {
+priv fn Game.step_beam(mut g: Game, dt: f32) {
+    if !g.stage.on && std.f32.hypot(g.held.x, g.held.z) > 0.18 {
+        // Heavy to turn, but it sweeps.
+        let most = g.feel.sway * dt
+        g.player.aim += std.f32.clamp(angle_between(std.f32.atan2(g.held.x, g.held.z), g.player.aim), -most, most)
+    }
     let due = std.num.min(4u32, 1 + (g.player.t / 0.1).to_u32())
     while g.player.beat < due {
         g.player.beat += 1
-        g.pierce(BEAM_REACH, 0.7, 1.15, 5.0, 2.0, 0.0)
+        g.pierce(BEAM_REACH, BEAM_WIDTH, 1.15, 5.0, 2.0, 0.0)
         pipe.symbols.blast_spray(mut g.fx, g.player.x, g.player.z, g.player.aim, BEAM_REACH, g.player.beat)
     }
     if g.player.t >= BEAM_SECONDS { g.begin(.Run) }
@@ -1212,6 +1346,9 @@ priv fn Game.step_blink(mut g: Game) {
         pipe.symbols.blink(mut g.fx, math.Vec2.new(p.from_x, p.from_z), math.Vec2.new(p.to_x, p.to_z))
         g.player.x = p.to_x
         g.player.z = p.to_z
+        g.keep_speed(g.feel.drift)
+        // Looker comes back together facing the crowd.
+        if !g.stage.on { let _ = g.line_up(true) }
     }
     if p.t > 0.2 { g.begin(.Run) }
 }
