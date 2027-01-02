@@ -1,0 +1,64 @@
+/// Renders the sound effects: `pipe_effects_main <folder>`.
+/// Writes every sound into one file, where each one starts, and a staged fight over the music to listen to.
+namespace sounds_examples.pipe_effects_main
+
+/// A short fight: when, and what.
+priv const FIGHT: [(f64, str); 44] = [
+    (0.3, "wave"), (2.6, "slash"), (2.6, "smash1"), (2.82, "slash"), (2.84, "chip"), (3.04, "slash"), (3.05, "smash2"), (3.28, "finisher"), (3.30, "smash3")
+    (3.9, "dash"), (4.02, "smash1"), (4.5, "slash"), (4.52, "block"), (4.72, "slash"), (4.74, "break"), (4.95, "slash"), (4.96, "smash2"), (5.2, "reloaded")
+    (5.8, "swap"), (6.5, "shot"), (6.52, "smash3"), (6.56, "smash1"), (7.5, "shot"), (7.53, "bigSmash"), (8.6, "jump"), (9.3, "slam"), (9.34, "smash2"), (9.38, "smash3")
+    (10.5, "alert"), (10.9, "hurt"), (11.5, "swap"), (12.1, "charge"), (12.5, "beam"), (12.53, "smash1"), (12.56, "smash2"), (12.6, "bigSmash"), (13.6, "blink"), (14.2, "earned")
+    (15.0, "tick"), (16.0, "tick"), (16.4, "finisher"), (16.42, "bigSmash"), (17.2, "cleared"), (19.4, "pick")
+]
+
+priv fn lay(mut out: sounds.AudioBuffer, one: sounds.AudioBuffer, at: u64, gain: f32) {
+    for i in 0..one.samples.len() {
+        if at * 2 + i >= out.samples.len() { break }
+        out.samples[at * 2 + i] += gain * one.samples[i]
+    }
+}
+
+priv fn run(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { sounds.SoundError } {
+    let rate = sounds.SampleRate.studio()
+    let all: Vec<sounds.AudioBuffer> = []
+    let starts = "{"
+    let total: u64 = 0
+    // A little silence between sounds, so one never starts on the end of another.
+    let gap = rate.frames(0.03)
+    let names = sounds_examples.pipe_effect_list.NAMES
+    for i in 0..names.len() {
+        let (name, to_db) = names[i]
+        let one = sounds_examples.pipe_effects.bake(sounds_examples.pipe_effect_list.recipe(name), to_db, 100 + i * 10)?
+        sounds.stage.io.println("${name}: ${sounds.fmt_fixed(sounds_examples.pipe_effects.loudest(one), 1u32)} dB, wanted ${sounds.fmt_fixed(to_db, 1u32)}")
+        total += gap
+        starts = "${starts}${if i > 0 { "," } else { "" }}\"${name}\":[${sounds.fmt_fixed((total.to_f64() / 48000.0).to_f32(), 5u32)},${sounds.fmt_fixed((one.frames().to_f64() / 48000.0).to_f32(), 5u32)}]"
+        total += one.frames()
+        all.push(one)
+    }
+    let sheet = sounds.AudioBuffer.silent(sounds.SR, total + gap)
+    let at: u64 = 0
+    for i in 0..all.len() { at += gap; lay(mut sheet, all[i], at, 1.0); at += all[i].frames() }
+    sounds.io.write_wav_i16("${dir}/effects.wav", sheet)?
+    std.sys.Fs.write("${dir}/effects.json", std.bytes.of_str("${starts}}\n")) catch { std.sys.IoError { .. } => fail sounds.SoundError { detail: "can't write effects.json" } }
+
+    let fight = sounds.AudioBuffer.silent(sounds.SR, rate.frames(21.0))
+    for layer in ["low", "mid"] {
+        let music = sounds.io.read_wav("${dir}/last_runner-${layer}.wav")?
+        lay(mut fight, music, 0, 0.5)
+    }
+    for (t, name) in FIGHT {
+        for i in 0..names.len() { let (n, _) = names[i]; if n == name { lay(mut fight, all[i], rate.frames(t), 0.62) } }
+    }
+    let m = sounds.measure_lufs(fight.samples.view_of(), sounds.SR)
+    if m.true_peak_dbtp > -1.0 { sounds_examples.pipe_desk.gain(mut fight, -1.0 - m.true_peak_dbtp) }
+    for i in 0..48000 { let g = i.to_f32() / 48000.0; let k = fight.frames() - 1 - i; fight.samples[k * 2] *= g; fight.samples[k * 2 + 1] *= g }
+    sounds.io.write_wav("${dir}/effects-fight.wav", fight)?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let .Some(dir) = std.sys.Env.arg(0) else { return 2u8 }
+        run(dir) catch { e => { std.sys.Stdio.eprintln(e.detail); return 1u8 } }
+        0u8
+    }
+}

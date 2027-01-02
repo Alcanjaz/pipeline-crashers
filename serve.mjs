@@ -11,7 +11,7 @@ const root = import.meta.dirname;
 const web = join(root, 'web');
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm',
-  '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2',
+  '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.m4a': 'audio/mp4', '.flac': 'audio/flac', '.json': 'application/json',
 };
 
 const env = { ...process.env, PATH: ['/opt/homebrew/bin', process.env.PATH, join(homedir(), '.blood/bin')].join(':') };

@@ -1,0 +1,63 @@
+/// Renders one Pipe Crashers track: `pipe_main <last_runner> <folder>`.
+/// Writes the three layers, each with a little of itself at both ends so a player can loop it
+/// however the browser pads the file, and a demo that plays through the layers like a run does.
+namespace sounds_examples.pipe_main
+
+priv const PAD_BEFORE_S: f64 = 0.10
+priv const PAD_AFTER_S: f64 = 0.30
+
+priv fn say(s: str) needs { std.sys.Stdio } { sounds.stage.io.println(s) }
+
+/// Adds `take`, repeated from `from_s` to `to_s`, rising over `rise_s` and falling over `fall_s`.
+priv fn lay(mut out: sounds.AudioBuffer, take: sounds.AudioBuffer, from_s: f64, to_s: f64, rise_s: f64, fall_s: f64) {
+    let rate = sounds.SampleRate.studio()
+    let a = rate.frames(from_s)
+    let b = std.num.min(out.frames(), rate.frames(to_s))
+    for i in a..b {
+        let t = (i - a).to_f64() / 48000.0
+        let left = (b - i).to_f64() / 48000.0
+        let g = (std.num.min(1.0, t / rise_s) * std.num.min(1.0, left / fall_s)).to_f32()
+        let j = i % take.frames()
+        out.samples[i * 2] += g * take.samples[j * 2]
+        out.samples[i * 2 + 1] += g * take.samples[j * 2 + 1]
+    }
+}
+
+priv fn run(name: str, dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { sounds.SoundError } {
+    let t = if name == "last_runner" { sounds_examples.pipe_last_runner.track()? }
+        else { fail sounds.SoundError { detail: "no track '${name}'" } }
+    // One gain for all three, so the layers keep their balance and the sum stays under -1 dB.
+    let sum = sounds.AudioBuffer.silent(sounds.SR, t.low.frames())
+    sounds_examples.pipe_desk.add(mut sum, t.low)
+    sounds_examples.pipe_desk.add(mut sum, t.mid)
+    sounds_examples.pipe_desk.add(mut sum, t.high)
+    let m = sounds.measure_lufs(sum.samples.view_of(), sounds.SR)
+    let trim = -1.0 - m.true_peak_dbtp
+    say("${name}: ${sounds.fmt_fixed(t.clock.loop_s().to_f32(), 3u32)} s loop, sum ${sounds.fmt_fixed(m.integrated_lufs + trim, 1u32)} LUFS at -1 dBTP")
+    let names: [str; 3] = ["low", "mid", "high"]
+    let layers: Vec<sounds.AudioBuffer> = [t.low, t.mid, t.high]
+    for i in 0..3 {
+        sounds_examples.pipe_desk.gain(mut layers[i], trim)
+        say("  ${names[i]}: ${sounds.fmt_fixed(sounds_examples.pipe_desk.lufs(layers[i]), 1u32)} LUFS")
+        sounds.io.write_wav("${dir}/${name}-${names[i]}.wav", sounds_examples.pipe_desk.wrapped(layers[i], PAD_BEFORE_S, PAD_AFTER_S))?
+    }
+    let c = t.clock
+    let enter = c.at(4, 0.0)
+    let peak = enter + c.at(8, 0.0)
+    let end = c.loop_s() * 2.0 + c.at(4, 0.0)
+    let demo = sounds.AudioBuffer.silent(sounds.SR, sounds.SampleRate.studio().frames(end))
+    // Starts two bars before the drums, then the fight, then everything.
+    lay(mut demo, layers[0], 0.0, end, 0.4, 4.0)
+    lay(mut demo, layers[1], enter, end, 0.01, 4.0)
+    lay(mut demo, layers[2], peak, end, 0.01, 4.0)
+    sounds.io.write_wav("${dir}/${name}-demo.wav", demo)?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let .Some(name) = std.sys.Env.arg(0) else { return 2u8 }
+        let .Some(dir) = std.sys.Env.arg(1) else { return 2u8 }
+        run(name, dir) catch { e => { std.sys.Stdio.eprintln(e.detail); return 1u8 } }
+        0u8
+    }
+}
