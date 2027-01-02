@@ -2,7 +2,7 @@
 # Renders the soundtrack with blood-sound, then packs it for the browser.
 #   music/make.sh [track ...]     default: every track
 # Needs a blood-sound checkout (BLOOD_SOUND) at the commit below and Blood 0.0.30 (BLOOD_BIN).
-# The game itself stays on its own Blood version. Nothing is played out loud.
+# Nothing is played out loud.
 set -euo pipefail
 PINNED=08252eeba300ee7f28e071becc84c41cd6fcee59
 HERE="$(cd "$(dirname "$0")" && pwd)"

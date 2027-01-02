@@ -15,7 +15,7 @@ const TYPES = {
 };
 
 const env = { ...process.env, PATH: ['/opt/homebrew/bin', process.env.PATH, join(homedir(), '.blood/bin')].join(':') };
-execFileSync('blood', ['build', '.', '--target', 'wasm32-unknown-unknown', '--emit', 'cdylib', '-o', 'web/pipe.wasm'], { cwd: root, env, stdio: 'inherit' });
+execFileSync('blood', ['build', '.', '--target', 'wasm32-unknown-unknown', '--emit', 'cdylib', '--lto', 'full', '-o', 'web/pipe.wasm'], { cwd: root, env, stdio: 'inherit' });
 if (process.argv.includes('--build')) process.exit();
 
 const port = Number(process.argv[2]) || 8080;
