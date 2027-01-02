@@ -250,6 +250,9 @@ pub fn Game.send(mut g: Game, kind: u32, x: f32, y: f32, z: f32, vx: f32, vy: f3
 pub fn Game.try_map(mut g: Game, v: pipe.map.Variant) {
     g.feel = pipe.feel.of(v)
     g.map = pipe.map.Map.new(v)
+    if !g.map.is_today() {
+        g.fx.roof = pipe.fx.Roof { min_x: g.map.min_x, min_z: g.map.min_z, max_x: g.map.max_x, max_z: g.map.max_z }
+    }
     g.to_start()
 }
 
@@ -483,7 +486,14 @@ priv fn Game.spawn(mut g: Game, dt: f32) {
     let crowd = std.num.min(MAX_FOES, 6 + g.wave.to_u64() + (gone / 9.0).to_u64())
     if g.spawn_wait > 0.0 || g.spawned >= wave_errors(g.wave) || g.foes.len() >= crowd { return }
     g.spawn_wait = 0.22
-    if !g.map.is_today() { g.pick_mouth() }
+    if !g.map.is_today() {
+        // The gate flares up first, then the pack comes out.
+        if g.pack == 0 {
+            g.pick_mouth()
+            return
+        }
+        g.pack -= 1
+    }
     let roll = g.rng.unit()
     // Starts with bugs for Lin, then mixes in what Enforce and Looker are better at.
     let kind: Kind = if g.wave == 1 && g.spawned < 12 { if roll < 0.6 { .Mite } else { .Bug } }
@@ -518,12 +528,13 @@ priv fn Game.spawn(mut g: Game, dt: f32) {
     }
 }
 
+/// Whether errors are about to come out of this breach.
+pub fn Game.opening(g: Game, breach: u64) -> bool {
+    g.phase is .Playing && g.pack > 0 && g.mouth == breach && g.spawned < wave_errors(g.wave)
+}
+
 /// Prototype: errors come in packs, each from one breach.
 priv fn Game.pick_mouth(mut g: Game) {
-    if g.pack > 0 {
-        g.pack -= 1
-        return
-    }
     let score: f32 = -1.0
     for i in 0..g.map.breaches.len() {
         let b: pipe.map.Breach = g.map.breaches[i]
@@ -538,7 +549,7 @@ priv fn Game.pick_mouth(mut g: Game) {
             g.mouth = i
         }
     }
-    g.pack = 3
+    g.pack = 4
     g.spawn_wait = 0.5
 }
 
@@ -798,7 +809,7 @@ priv fn Game.begin(mut g: Game, act: Move) {
     g.player.from_z = g.player.z
 }
 
-/// How much room a hero needs on the grey maps.
+/// How much room a hero needs on the arena.
 priv const BODY: f32 = 0.5
 
 /// Where a leap of the given length lands, kept inside the room.

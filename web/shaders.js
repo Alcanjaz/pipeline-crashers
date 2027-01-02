@@ -62,13 +62,18 @@ uniform vec3 uEye, uHeroPos, uHeroColor, uBlastPos, uBlastColor, uEdge;
 uniform float uCorruption, uFlicker, uRim, uChunk, uTime, uSymbols;
 uniform vec3 uSky, uGround, uKey, uEnvTop, uEnvLeft, uEnvRight, uFog;
 uniform vec3 uLampPos[3], uLampColor[3];
-uniform float uFogDensity, uWet, uRain;
+uniform float uFogDensity, uFogFrom, uFogDown, uCity, uWet, uRain;
+// Where the red lamp of the breach hangs and its power, and which way the camera is turned (sine, cosine).
+uniform vec4 uBreach;
+uniform vec2 uTurn;
 uniform sampler2D uMirror;
 uniform vec2 uSize;
 out vec4 color;
 // An error about to strike glows amber, so white always means it was hit.
 vec3 flash() { return vExtra < 0.0 ? vec3(2.6, 0.95, 0.05) : vec3(1.6); }
-const vec3 KEY_DIR = normalize(vec3(-5.0, 11.0, 6.0));
+// A direction on the map as the camera sees it, and back. The light turns with the camera, so a hero is lit alike from every side.
+vec3 seen(vec3 d) { return vec3(d.x * uTurn.y - d.z * uTurn.x, d.y, d.z * uTurn.y + d.x * uTurn.x); }
+vec3 keyDir() { vec3 d = normalize(vec3(-5.0, 11.0, 6.0)); return vec3(d.x * uTurn.y + d.z * uTurn.x, d.y, d.z * uTurn.y - d.x * uTurn.x); }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.98, 78.23))) * 43758.5); }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -87,6 +92,7 @@ void lamp(vec3 n, vec3 v, vec3 at, vec3 tint, float range, float decay, float ti
 }
 // What bare metal sees around it: a light strip above, one colour on each side.
 vec3 around(vec3 d) {
+  d = seen(d);
   vec3 c = mix(uGround, uSky, d.y * 0.5 + 0.5);
   c += uEnvTop * smoothstep(0.5, 0.62, d.y) * smoothstep(0.92, 0.8, d.y);
   c += uEnvLeft * smoothstep(0.35, 0.8, -d.x) * smoothstep(-0.25, 0.1, d.y);
@@ -95,13 +101,15 @@ vec3 around(vec3 d) {
 }
 vec3 fogged(vec3 c) {
   if (uFogDensity == 0.0) return c;
-  float deep = max(0.0, distance(uEye, vWorld) - 21.0) + max(0.0, -vWorld.y) * 1.2;
+  float deep = max(0.0, distance(uEye, vWorld) - uFogFrom) + max(0.0, -vWorld.y) * uFogDown;
   return mix(uFog * (1.0 + 0.08 * max(0.0, -vWorld.y)), c, exp(-deep * uFogDensity));
 }
+// A place on a tower's wall, left to right as seen from outside. uCity makes what is on it bigger.
+vec2 wall(vec3 n) { return vec2(abs(n.z) > 0.5 ? vWorld.x * sign(n.z) : 31.0 - vWorld.z * sign(n.x), vWorld.y) / uCity; }
 vec3 windows(vec3 n) {
   vec3 c = vColor * (uSky * 2.0 + 0.05);
   if (abs(n.y) > 0.5) return c;
-  vec2 at = vec2(abs(n.z) > 0.5 ? vWorld.x : vWorld.z + 31.0, vWorld.y) / vec2(0.34, 0.46);
+  vec2 at = wall(n) / vec2(0.34, 0.46);
   vec2 cell = floor(at), f = fract(at);
   float pick = hash(cell + floor(vWorld.z * 0.2)), floorLit = hash(vec2(cell.y, floor(at.x / 9.0)));
   if (pick > 0.42 + 0.4 * floorLit) {
@@ -115,7 +123,7 @@ vec3 windows(vec3 n) {
 // A build log scrolling up the wall.
 vec3 logs(vec3 n) {
   vec3 c = vColor * (uSky * 2.0 + 0.05);
-  vec2 flatAt = vec2(abs(n.z) > 0.5 ? vWorld.x : vWorld.z + 31.0, vWorld.y) / vec2(0.21, 0.36);
+  vec2 flatAt = wall(n) / vec2(0.21, 0.36);
   vec2 dx = dFdx(flatAt), dy = dFdy(flatAt);
   if (abs(n.y) > 0.5) return c;
   vec2 at = flatAt - vec2(0.0, uTime * 0.7);
@@ -157,9 +165,10 @@ void main() {
     n = normalize(n + vec3(bump.x, 0.0, bump.y) * 0.25);
     tight = mix(14.0, 60.0, puddle);
   }
-  diffuse = mix(uGround, uSky, n.y * 0.5 + 0.5) * 3.0 + uKey * max(0.0, (dot(n, KEY_DIR) + 0.2) * 0.8) * uFlicker;
-  shine = uKey * pow(max(0.0, dot(n, normalize(KEY_DIR + v))), tight) * 1.2;
-  lamp(n, v, vec3(3.2, 2.0, -3.6), vec3(1.0, 0.0048, 0.0144) * (4.0 + 20.0 * uCorruption) * uFlicker, 14.0, 1.6, tight);
+  vec3 key = keyDir();
+  diffuse = mix(uGround, uSky, n.y * 0.5 + 0.5) * 3.0 + uKey * max(0.0, (dot(n, key) + 0.2) * 0.8) * uFlicker;
+  shine = uKey * pow(max(0.0, dot(n, normalize(key + v))), tight) * 1.2;
+  lamp(n, v, uBreach.xyz, vec3(1.0, 0.0048, 0.0144) * uBreach.w * uFlicker, 14.0, 1.6, tight);
   for (int i = 0; i < 3; i++) lamp(n, v, uLampPos[i], uLampColor[i], 13.0, 1.5, tight);
   // The hero carries this lamp for the room; up close it would burn out their own head.
   lamp(n, v, uHeroPos, uHeroColor * (uRim > 0.5 ? 0.25 : 1.0), 5.0, 1.4, tight);

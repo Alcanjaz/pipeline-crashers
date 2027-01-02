@@ -223,3 +223,22 @@ pub fn Mesh.square(mut m: Mesh, xf: math.Mat4, c: Paint) {
     }
     m.join_grid(base, 1, 1)
 }
+
+/// A plain box with sharp edges, for things seen from afar. A ninth of the triangles of `cuboid`.
+pub fn Mesh.box(mut m: Mesh, xf: math.Mat4, w: f32, h: f32, d: f32, c: Paint) {
+    let half = math.Vec3.new(w * 0.5, h * 0.5, d * 0.5)
+    for face in 0..6u32 {
+        let base = m.base()
+        let n = math.Vec3.new(
+            if face == 0 { 1.0 } else if face == 1 { -1.0 } else { 0.0 },
+            if face == 2 { 1.0 } else if face == 3 { -1.0 } else { 0.0 },
+            if face == 4 { 1.0 } else if face == 5 { -1.0 } else { 0.0 },
+        )
+        for row in 0..2u32 {
+            for col in 0..2u32 {
+                m.vertex(xf, face_point(face, if col == 0 { -2.0 } else { 2.0 }, if row == 0 { -2.0 } else { 2.0 }, half, half), n, c)
+            }
+        }
+        m.join_grid(base, 1, 1)
+    }
+}

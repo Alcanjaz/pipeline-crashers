@@ -63,6 +63,10 @@ pub struct Symbol {
 @derive(Copy)
 pub struct Ripple { x: f32, z: f32, age: f32, force: f32 }
 
+/// How far the roof runs.
+@derive(Copy)
+pub struct Roof { min_x: f32 = -1000.0, min_z: f32 = -1000.0, max_x: f32 = 1000.0, max_z: f32 = 1000.0 }
+
 pub struct Fx {
     rng: pipe.rng.Rng
     chunks: Vec<Chunk>, sparks: Vec<Spark>, flashes: Vec<Flash>, stains: Vec<Stain>, ripples: Vec<Ripple>
@@ -71,6 +75,8 @@ pub struct Fx {
     kick: math.Vec2
     /// Prototype: which way the camera is turned, so symbols and words face it.
     turn: f32 = 0.0
+    /// The roof's edges. Chunks bounce off the low wall there, or fly over it and down to the street.
+    roof: Roof = Roof {}
     next_chunk: u64 = 0, next_spark: u64 = 0
     /// 0 to 1. The camera moves with its square, so small hits stay small.
     shake: f32 = 0.0
@@ -235,7 +241,7 @@ pub fn Fx.step(mut fx: Fx, dt: f32) {
     while i < fx.chunks.len() {
         let c: Chunk = fx.chunks[i]
         c.life -= dt
-        if c.life > 0.0 { fx.chunks[i] = c.moved(dt) }
+        if c.life > 0.0 { fx.chunks[i] = c.moved(dt, fx.roof) }
         else { fx.chunks[i] = Chunk { life: 0.0, ..c } }
         i += 1
     }
@@ -273,14 +279,15 @@ pub fn Fx.step(mut fx: Fx, dt: f32) {
     fx.ripples.retain { r => r.age < 0.6 }
 }
 
-priv fn Chunk.moved(start: Chunk, dt: f32) -> Chunk {
+priv fn Chunk.moved(start: Chunk, dt: f32, roof: Roof) -> Chunk {
     let c = start
     c.vel.y -= 17.0 * dt
     c.pos = c.pos.add(c.vel.scale(dt))
     c.turn_x += c.spin_x * dt
     c.turn_y += c.spin_y * dt
     let rest = c.size.y * 0.5
-    if c.pos.y < rest {
+    let over = c.pos.x < roof.min_x - 1.0 || c.pos.x > roof.max_x + 1.0 || c.pos.z < roof.min_z - 1.0 || c.pos.z > roof.max_z + 1.0
+    if c.pos.y < rest && !over {
         c.pos.y = rest
         if c.vel.y < -1.5 {
             c.vel.y *= -0.42
@@ -295,6 +302,10 @@ priv fn Chunk.moved(start: Chunk, dt: f32) -> Chunk {
         c.vel.z *= 0.62
     }
     if c.pos.z < -3.7 && c.vel.z < 0.0 { c.vel.z *= -0.4 }
+    if c.pos.y < 0.9 && !over {
+        if c.pos.x < roof.min_x && c.vel.x < 0.0 || c.pos.x > roof.max_x && c.vel.x > 0.0 { c.vel.x *= -0.4 }
+        if c.pos.z < roof.min_z && c.vel.z < 0.0 || c.pos.z > roof.max_z && c.vel.z > 0.0 { c.vel.z *= -0.4 }
+    }
     c
 }
 

@@ -1,0 +1,273 @@
+/// What the arena is built from: a wet roof, its edge, the things to fight around, and the red city on every side.
+/// All of it sits round 0, 0. `src/arena.blood` puts it in place.
+namespace pipe.rooftop
+
+priv const QUARTER: f32 = 1.570_796_4
+priv const HALF_X: f32 = 23.0
+priv const HALF_Z: f32 = 18.0
+
+priv fn at(x: f32, y: f32, z: f32) -> math.Mat4 { pipe.mesh.at(x, y, z) }
+priv fn turned(x: f32, y: f32, z: f32, rx: f32, ry: f32, rz: f32) -> math.Mat4 { pipe.mesh.turned(x, y, z, rx, ry, rz) }
+priv fn worn(rgb: u32) -> pipe.mesh.Paint { pipe.room.worn(rgb) }
+priv fn neon(rgb: u32, gain: f32) -> pipe.mesh.Paint { pipe.room.neon(rgb, gain) }
+
+/// One side of the roof, seen from the middle: X runs to the right, and -Z is out over the city.
+/// 0 is ahead at the start of a run, then clockwise.
+pub fn side(i: u32) -> math.Mat4 { math.Mat4.from_rotation_y(i.to_f32() * -QUARTER) }
+/// How far the edge of the roof is on that side, and how far it runs to either hand.
+pub fn edge(i: u32) -> f32 { if i % 2 == 0 { HALF_Z } else { HALF_X } }
+pub fn reach(i: u32) -> f32 { if i % 2 == 0 { HALF_X } else { HALF_Z } }
+
+/// A neon sign over the city: its side, place along it, height, size, and number in `web/looks.js`.
+@derive(Copy)
+pub struct Sign { side: u32, x: f32, y: f32, w: f32, h: f32, id: f32 }
+
+pub fn signs() -> Vec<Sign> {
+    [
+        Sign { side: 0, x: -21.0, y: 5.0, w: 8.0, h: 4.0, id: 2.0 }, Sign { side: 0, x: 20.0, y: 6.0, w: 1.5, h: 12.0, id: 7.0 },
+        Sign { side: 1, x: -17.5, y: 6.0, w: 1.4, h: 11.2, id: 8.0 }, Sign { side: 1, x: 19.0, y: 4.5, w: 7.0, h: 3.5, id: 3.0 },
+        Sign { side: 2, x: -20.0, y: 5.0, w: 7.0, h: 3.5, id: 3.0 }, Sign { side: 2, x: 14.0, y: 7.0, w: 1.5, h: 12.0, id: 5.0 },
+        Sign { side: 3, x: -18.0, y: 4.5, w: 8.0, h: 4.0, id: 2.0 }, Sign { side: 3, x: 18.0, y: 6.0, w: 1.4, h: 11.2, id: 6.0 },
+    ]
+}
+
+/// The roof itself: everything that never moves.
+pub fn arena() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    m.box(at(0.0, -0.17, 0.0), 48.0, 0.3, 38.0, worn(0x07090c).flat())
+    // The building under it.
+    m.box(at(0.0, -20.4, 0.0), 47.6, 40.0, 37.6, pipe.mesh.Paint.hex(0x0c0607).windows())
+    let shades: [u32; 5] = [0xb9beb4, 0xa4aaa0, 0xc2c6bc, 0xb0b6ab, 0x8e948c]
+    for ix in 0..23u32 {
+        for iz in 0..18u32 {
+            let shade: u32 = shades[((ix * 7 + iz * 13 + ix * iz) % 5).to_u64()]
+            m.square(turned(ix.to_f32() * 2.0 - 22.0, 0.0, iz.to_f32() * 2.0 - 17.0, -QUARTER, 0.0, 0.0).mul(pipe.scene.scaled(1.95, 1.95, 1.0)), worn(shade).wet())
+        }
+    }
+    let hatches: [(f32, f32); 6] = [(-4.0, 13.5), (19.5, -1.0), (-18.0, -7.5), (5.5, -14.5), (-10.5, 7.0), (12.5, 13.8)]
+    for p in hatches {
+        m.cuboid(at(p.0, 0.02, p.1), 1.5, 0.06, 1.5, 0.03, worn(0x9aa092))
+        for k in 0..2u32 { m.cuboid(at(p.0, 0.06, p.1 + k.to_f32() * 0.7 - 0.35), 0.4, 0.06, 0.1, 0.02, worn(0x1d2428).flat()) }
+    }
+    // Grates with the building's heat under them.
+    let grates: [(f32, f32); 4] = [(-5.5, -8.5), (5.5, 3.0), (-18.5, 13.0), (17.5, -7.5)]
+    for p in grates {
+        m.cuboid(at(p.0, 0.01, p.1), 3.0, 0.08, 1.9, 0.03, worn(0x1d2428))
+        for i in 0..9u32 { m.box(at(p.0 + i.to_f32() * 0.288 - 1.15, 0.055, p.1), 0.05, 0.02, 1.4, neon(0xff1626, 0.6)) }
+    }
+    let steel = worn(0x8c9490).metal()
+    for i in 0..4u32 {
+        let s = side(i)
+        let d = edge(i)
+        let long = reach(i) * 2.0 + (if i % 2 == 0 { 2.0 } else { 0.0 })
+        m.cuboid(s.mul(at(0.0, 0.3, -d - 0.5)), long, 0.6, 1.0, 0.05, worn(0x6c7470))
+        m.cuboid(s.mul(at(0.0, 0.61, -d - 0.5)), long, 0.05, 1.06, 0.01, worn(0xd9d6c4).metal())
+        m.box(s.mul(at(0.0, 0.34, -d + 0.01)), long, 0.07, 0.05, neon(0xc8101c, 1.1))
+        // The board behind the scrolling log, and the rail over it.
+        m.box(s.mul(at(0.0, 0.88, -d - 0.22)), long, 0.5, 0.06, pipe.mesh.Paint.hex(0x080203).flat())
+        m.tube(s.mul(turned(0.0, 1.2, -d - 0.25, 0.0, 0.0, QUARTER)), 0.045, 0.045, long, 8, steel)
+        for k in 0..(long / 2.4).to_u32() { m.box(s.mul(at((k.to_f32() + 0.5) * 2.4 - long * 0.5, 0.9, -d - 0.29)), 0.07, 0.62, 0.07, steel) }
+    }
+    m
+}
+
+priv fn tower(mut m: pipe.mesh.Mesh, place: math.Mat4, top: f32, w: f32, deep: f32, k: u32) {
+    let colors: [u32; 3] = [0xb80f1a, 0x7a0a12, pipe.room.BONE]
+    let c: u32 = colors[((k * 2 + k / 3) % 3).to_u64()]
+    let wall = pipe.mesh.Paint.hex(0x0c0607)
+    let steel = worn(0x8c9490)
+    m.box(place.mul(at(0.0, top * 0.5 - 20.0, 0.0)), w, top + 40.0, deep, if k % 4 == 1 { wall.logs() } else { wall.windows() })
+    // A lit roof edge towards the arena.
+    m.box(place.mul(at(0.0, top + 0.05, deep * 0.5)), w + 0.2, 0.14, 0.14, neon(c, 0.7))
+    m.box(place.mul(at(w * 0.2, top + 0.6, -0.4)), w * 0.35, 1.2, deep * 0.4, worn(0x4a5458).flat())
+    if k % 3 != 2 {
+        m.box(place.mul(at(w * -0.25, top + 1.7, 0.0)), 0.12, 3.4, 0.12, steel)
+        m.box(place.mul(at(w * -0.25, top + 3.4, 0.0)), 0.26, 0.26, 0.26, neon(c, 1.1))
+    }
+    if k % 3 == 0 { m.box(place.mul(at(w * 0.5 + 0.1, top - 5.0, deep * 0.5)), 0.16, 9.0, 0.16, neon(c, 0.8)) }
+}
+
+/// Towers falling away on every side, each side with something of its own in the middle.
+pub fn city() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    let tops: [f32; 12] = [2.6, -1.4, 3.6, 0.4, -2.6, 1.6, 4.4, -0.6, 2.2, -3.2, 3.0, 0.8]
+    // How far past the edge, how far apart, how wide, how high, and how much the heights vary.
+    let rows: [(f32, f32, f32, f32, f32); 3] = [(14.0, 8.2, 6.0, -5.5, 0.6), (27.5, 10.4, 7.2, 6.0, 1.3), (44.0, 13.5, 9.5, 15.0, 1.9)]
+    let k: u32 = 0
+    for i in 0..4u32 {
+        for r in 0..3u64 {
+            let (past, apart, wide, high, vary) = rows[r]
+            // The two long sides also fill the corners.
+            let run = if i % 2 == 0 { HALF_X + past + 4.0 } else { HALF_Z + past - wide }
+            let n = (run * 2.0 / apart).to_u32() + 1
+            for j in 0..n {
+                let x = (j.to_f32() - (n - 1).to_f32() * 0.5) * apart
+                let w = wide * (0.8 + 0.06 * (k * 7 % 6).to_f32())
+                let rise: f32 = tops[((k * 5 + 3) % 12).to_u64()]
+                k += 1
+                // Room for the landmark.
+                if r == 1 && std.f32.abs(x) < 9.0 { continue }
+                tower(mut m, side(i).mul(at(x, 0.0, -edge(i) - past)), high + rise * vary, w, wide * 0.9, k)
+            }
+        }
+    }
+    for s in signs() {
+        let place = side(s.side).mul(at(s.x, 0.0, -edge(s.side) - 21.0))
+        m.box(place.mul(at(0.0, (s.y + s.h * 0.5) * 0.5 - 19.5, -0.8)), s.w + 0.6, s.y + s.h * 0.5 + 40.0, 1.4, pipe.mesh.Paint.hex(0x0c0607).windows())
+    }
+    add_landmarks(mut m)
+    m
+}
+
+/// Where the landmark of a side stands.
+pub fn landmark(i: u32, x: f32, y: f32, out: f32) -> math.Mat4 { side(i).mul(at(x, y, -edge(i) - 22.0 - out)) }
+
+priv fn add_landmarks(mut m: pipe.mesh.Mesh) {
+    let dark = pipe.mesh.Paint.hex(0x0a0506).flat()
+    let wall = pipe.mesh.Paint.hex(0x0c0607)
+    let frame = worn(0xd9d6c4).metal()
+    let steel = worn(0x8c9490)
+    // Ahead: the Deploy tower, with a door nobody gets through.
+    m.box(landmark(0, 0.0, -10.0, 0.0), 12.0, 60.0, 5.0, dark)
+    for k in 0..2u32 {
+        let x = if k == 0 { -6.1 } else { 6.1 }
+        m.box(landmark(0, x, -9.0, -2.4), 0.5, 62.0, 0.5, frame)
+        m.box(landmark(0, x * 0.94, -9.5, -2.7), 0.12, 61.0, 0.12, neon(pipe.room.BONE, 0.5))
+    }
+    m.torus(landmark(0, 0.0, 10.0, -2.6).mul(math.Mat4.from_rotation_z(QUARTER * 0.25)), 3.3, 0.45, 4, 8, std.f32.TAU, frame)
+    m.torus(landmark(0, 0.0, 10.0, -3.05).mul(math.Mat4.from_rotation_z(QUARTER * 0.25)), 3.3, 0.09, 6, 8, std.f32.TAU, neon(pipe.room.BONE, 0.9))
+    m.box(landmark(0, 0.0, 25.0, 0.0), 0.3, 10.0, 0.3, steel)
+    m.box(landmark(0, 0.0, 30.0, 0.0), 0.6, 0.6, 0.6, neon(0xff1626, 2.0))
+    // To the right: the terminal somebody left on.
+    m.box(landmark(1, 0.0, -13.0, 0.0), 18.0, 55.0, 4.6, wall.windows())
+    m.box(landmark(1, 0.0, 9.0, -2.4), 17.4, 9.2, 0.4, frame)
+    m.box(landmark(1, 0.0, 14.7, 1.0), 12.0, 0.4, 0.4, steel)
+    // Behind: the Merge Hotel.
+    m.box(landmark(2, 0.0, -16.5, 0.0), 17.0, 48.0, 5.0, wall.windows())
+    m.box(landmark(2, 0.0, 7.6, -2.5), 17.3, 0.2, 0.2, neon(0xd41a26, 1.0))
+    for k in 0..4u32 { m.box(landmark(2, k.to_f32() * 4.0 - 6.0, 10.5, 0.4), 0.3, 7.0, 0.3, steel) }
+    m.box(landmark(2, 0.0, 12.0, 0.0), 14.6, 7.5, 0.4, dark)
+    // To the left: three walls of build logs.
+    let logs: [(f32, f32, f32); 3] = [(-7.4, 12.0, 0.8), (0.0, 19.0, 0.0), (7.4, 14.5, 1.2)]
+    for t in logs {
+        m.box(landmark(3, t.0, t.1 * 0.5 - 20.0, t.2), 6.8, t.1 + 40.0, 4.6, wall.logs())
+        m.box(landmark(3, t.0, t.1 + 0.05, t.2 - 2.3), 7.0, 0.14, 0.14, neon(0xb80f1a, 0.9))
+    }
+}
+
+/// The black of a breach in its torn frame. It faces +Z, with its foot on the floor.
+pub fn gate() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    let eighth = QUARTER * 0.25
+    let frame = worn(0xd9d6c4).metal()
+    // One of its eight sides is torn out and hangs beside the gap.
+    m.torus(turned(0.0, 1.85, -0.3, 0.0, 0.0, eighth * 3.0), 1.78, 0.3, 4, 7, std.f32.TAU * 0.875, frame)
+    m.cuboid(turned(1.75, 3.35, 0.0, 0.3, 0.4, -0.75), 1.1, 0.34, 0.34, 0.06, frame)
+    m.cuboid(turned(1.05, 3.95, -0.1, 0.5, -0.3, 0.4), 0.34, 0.28, 0.26, 0.05, frame)
+    m.tube(turned(0.0, 1.85, -0.42, QUARTER, eighth, 0.0), 1.72, 1.72, 0.16, 8, pipe.mesh.Paint.hex(0x050002).flat())
+    m.cuboid(at(0.0, 0.12, -0.1), 3.0, 0.24, 1.0, 0.05, worn(0x4a5458))
+    m
+}
+
+/// The light of a breach, on its own so it can flare up.
+pub fn gate_light() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    let red = neon(0xff1626, 1.0)
+    m.torus(turned(0.0, 1.85, 0.02, 0.0, 0.0, QUARTER * 0.75), 1.78, 0.055, 6, 7, std.f32.TAU * 0.875, red)
+    // Cracks running out from the middle.
+    let cracks: [(f32, f32, f32, f32); 7] = [(0.3, 0.5, 0.5, 1.1), (-0.45, 0.2, 2.4, 0.9), (0.1, -0.6, -1.3, 1.2), (-0.7, -0.5, -2.3, 0.8), (0.85, -0.2, -0.2, 0.9), (-0.15, 1.05, 1.8, 0.8), (0.8, 0.95, 0.9, 0.7)]
+    for c in cracks { m.box(turned(c.0, 1.85 + c.1, -0.32, 0.0, 0.0, c.2), c.3, 0.04, 0.03, red) }
+    m.cuboid(turned(1.75, 3.35, 0.2, 0.3, 0.4, -0.75), 0.9, 0.06, 0.06, 0.02, red)
+    m
+}
+
+/// A server rack, 1.8 m wide and 2.8 m high.
+pub fn rack() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    let steel = worn(0x8c9490).metal()
+    m.cuboid(at(0.0, 1.4, 0.0), 1.64, 2.8, 1.64, 0.06, worn(0x2b3236))
+    m.cuboid(at(0.0, 2.76, 0.0), 1.8, 0.1, 1.8, 0.03, steel)
+    m.cuboid(at(0.0, 0.1, 0.0), 1.8, 0.2, 1.8, 0.03, steel)
+    for i in 0..4u32 {
+        let s = side(i)
+        m.cuboid(s.mul(at(0.84, 1.4, -0.84)), 0.12, 2.7, 0.12, 0.03, steel)
+        for row in 0..9u32 {
+            let y = 0.42 + row.to_f32() * 0.26
+            m.box(s.mul(at(0.0, y, -0.83)), 1.4, 0.2, 0.05, worn(0x1d2428).flat())
+            // A few lights still on.
+            let n = (row * 5 + i * 3) % 7
+            for l in 0..n % 4 + 1 {
+                let c = if (row + l + i) % 5 == 0 { neon(0xffb48c, 1.1) } else { neon(0xff2a3c, 1.3) }
+                m.box(s.mul(at(0.56 - l.to_f32() * 0.15, y + 0.02, -0.865)), 0.07, 0.05, 0.02, c)
+            }
+        }
+    }
+    for k in 0..3u32 { m.tube(at(k.to_f32() * 0.3 - 0.3, 2.95, 0.2), 0.07, 0.07, 0.5, 8, worn(0x1d2428).flat()) }
+    m
+}
+
+/// The server tower in the middle, 2.4 m wide. Its four screens are drawn by `src/arena.blood`.
+pub fn server() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    let steel = worn(0x8c9490).metal()
+    let cream = worn(0xd9d6c4).metal()
+    m.cuboid(at(0.0, 0.5, 0.0), 2.4, 1.0, 2.4, 0.1, cream)
+    m.cuboid(at(0.0, 2.1, 0.0), 2.2, 2.4, 2.2, 0.08, worn(0x2b3236))
+    m.cuboid(at(0.0, 3.3, 0.0), 2.4, 0.22, 2.4, 0.06, cream)
+    m.cuboid(at(0.0, 3.85, 0.0), 1.5, 0.95, 1.5, 0.08, worn(0x2b3236))
+    m.cuboid(at(0.0, 4.35, 0.0), 1.66, 0.1, 1.66, 0.03, steel)
+    m.tube(at(0.3, 5.1, 0.2), 0.03, 0.06, 1.5, 6, steel)
+    m.box(at(0.3, 5.85, 0.2), 0.16, 0.16, 0.16, neon(0xff1626, 2.2))
+    m.tube(turned(-0.4, 4.7, -0.2, 0.9, 0.5, 0.0), 0.5, 0.12, 0.25, 14, cream)
+    for i in 0..4u32 {
+        let s = side(i)
+        m.box(s.mul(at(0.0, 3.3, -1.21)), 2.1, 0.06, 0.03, neon(0xc8101c, 1.2))
+        for l in 0..8u32 { m.box(s.mul(at(l.to_f32() * 0.24 - 0.84, 0.78, -1.205)), 0.13, 0.08, 0.03, if l % 4 == 1 { neon(0xff4a2a, 1.3) } else if l % 4 == 3 { neon(0xffc23a, 0.9) } else { worn(0x1d2428).flat() }) }
+        for l in 0..4u32 { m.box(s.mul(at(0.0, 3.6 + l.to_f32() * 0.17, -0.76)), 1.2, 0.07, 0.03, worn(0x0b0f10).flat()) }
+    }
+    m
+}
+
+/// An air conditioner, 4 m long, 1.2 m deep and 0.85 m high.
+pub fn cooler() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    let steel = worn(0x8c9490).metal()
+    m.cuboid(at(0.0, 0.42, 0.0), 4.0, 0.72, 1.2, 0.07, worn(0x9aa092))
+    for k in 0..2u32 { m.cuboid(at(k.to_f32() * 3.0 - 1.5, 0.05, 0.0), 0.3, 0.1, 1.16, 0.02, worn(0x1d2428).flat()) }
+    for k in 0..3u32 {
+        let x = k.to_f32() * 1.25 - 1.25
+        m.tube(at(x, 0.79, 0.0), 0.5, 0.54, 0.1, 16, steel)
+        m.tube(at(x, 0.81, 0.0), 0.43, 0.43, 0.08, 16, pipe.mesh.Paint.hex(0x050203).flat())
+        for b in 0..3u32 { m.box(turned(x, 0.853, 0.0, 0.0, b.to_f32() * 1.047 + x, 0.0), 0.8, 0.015, 0.1, steel) }
+    }
+    for s in 0..2u32 {
+        let z: f32 = if s == 0 { -0.605 } else { 0.605 }
+        for k in 0..5u32 { m.box(at(-0.3, 0.24 + k.to_f32() * 0.095, z), 2.9, 0.045, 0.03, worn(0x1d2428).flat()) }
+        m.box(at(1.55, 0.55, z), 0.3, 0.07, 0.03, neon(0xff2a3c, 1.3))
+    }
+    m
+}
+
+/// A row of crates, 3.6 m long, 1.2 m deep and 0.85 m high.
+pub fn crates() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    for k in 0..3u32 {
+        let base = turned(k.to_f32() * 1.2 - 1.2, 0.42, 0.0, 0.0, match k { 0 => 0.07, 1 => -0.05, _ => 0.1 }, 0.0)
+        m.cuboid(base, 1.08, 0.84, 1.04, 0.07, worn(0x2b3236))
+        for b in 0..2u32 { m.cuboid(base.mul(at(b.to_f32() * 0.56 - 0.28, 0.0, 0.0)), 0.12, 0.9, 1.1, 0.03, worn(0x4a5458).flat()) }
+        for s in 0..2u32 { m.box(base.mul(at(0.0, 0.05, if s == 0 { -0.53 } else { 0.53 })), 0.34, 0.13, 0.04, pipe.mesh.Paint.hex(0xffd21f).glow(0.5)) }
+    }
+    m
+}
+
+/// A post on the roof edge, 3.7 m high.
+pub fn mast() -> pipe.mesh.Mesh {
+    let m = pipe.mesh.Mesh.new()
+    let steel = worn(0x8c9490).metal()
+    m.cuboid(at(0.0, 0.5, 0.0), 0.8, 1.0, 0.8, 0.06, worn(0x4a5458))
+    m.tube(at(0.0, 2.2, 0.0), 0.06, 0.1, 2.8, 8, steel)
+    m.box(at(0.0, 3.1, 0.0), 1.1, 0.06, 0.06, steel)
+    m.box(at(0.0, 2.7, 0.0), 0.7, 0.06, 0.06, steel)
+    m.box(at(0.0, 3.64, 0.0), 0.14, 0.14, 0.14, neon(0xff1626, 1.8))
+    m
+}

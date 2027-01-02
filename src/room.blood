@@ -13,7 +13,7 @@ pub const FAR_Z: f32 = -2.8
 priv const QUARTER: f32 = 1.570_796_4
 
 /// Repaints a material colour into the city's black and red range by its brightness.
-priv fn worn(rgb: u32) -> pipe.mesh.Paint {
+pub fn worn(rgb: u32) -> pipe.mesh.Paint {
     let c = pipe.mesh.Paint.hex(rgb)
     let dark = pipe.mesh.Paint.hex(0x050203)
     let light = pipe.mesh.Paint.hex(0x4a3b3b)
@@ -29,9 +29,9 @@ priv fn worn(rgb: u32) -> pipe.mesh.Paint {
 priv fn at(x: f32, y: f32, z: f32) -> math.Mat4 { pipe.mesh.at(x, y, z) }
 priv fn turned(x: f32, y: f32, z: f32, rx: f32, ry: f32, rz: f32) -> math.Mat4 { pipe.mesh.turned(x, y, z, rx, ry, rz) }
 
-priv const BONE: u32 = 0xffb48c
+pub const BONE: u32 = 0xffb48c
 
-priv fn neon(rgb: u32, gain: f32) -> pipe.mesh.Paint { pipe.mesh.Paint.hex(rgb).glow(gain) }
+pub fn neon(rgb: u32, gain: f32) -> pipe.mesh.Paint { pipe.mesh.Paint.hex(rgb).glow(gain) }
 
 pub fn build() -> pipe.mesh.Mesh {
     let m = pipe.mesh.Mesh.new()

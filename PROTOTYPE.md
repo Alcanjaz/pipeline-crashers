@@ -377,7 +377,7 @@ How the owner got there:
 2. Three cameras were built on a larger arena: panoramic and always facing the same way, panoramic and turning, and over the shoulder. The owner preferred the turning one "a lot".
 3. The owner set its numbers with sliders and called it settled. They like the arena as it is.
 
-It is all grey blocks on purpose. The light of the grey map is in `web/greybox.js`. `?variant=today` shows the room as it was.
+The arena was grey blocks at this point. What it looks like now is in "The rooftop arena" below. `?variant=today` shows the room as it was.
 
 ## Values the owner chose
 
@@ -418,16 +418,82 @@ Set by the agent and played as they are. The owner likes the arena:
 - **Camera** (`src/cam.blood`): running sideways brings it round. With errors within 9.5 m it turns towards the crowd instead, once its middle is more than 0.35 radians off. The stick always goes the way the camera looks.
 - **Walls** (`src/map.blood`): errors walk straight at the hero when nothing is in the way, and otherwise follow a map of steps that is redone five times a second. Attacks don't go through walls, but do go over low cover. Dashes, jumps and blinks cross low cover and always end on free floor. Anything tall between the camera and the hero sinks.
 - **Attacks** (`src/sim.blood`): with the stick at rest, attacks turn to the nearest error. The rapid move can now also interrupt Looker's charge.
-- **Errors** come in packs of four from one breach, mostly from ahead. Red arrows at the edge of the screen point to the ones out of view.
+- **Errors** come in packs of four from one breach, mostly from ahead. The breach flares up half a second before the first one comes out. Red arrows at the edge of the screen point to the ones out of view.
 - **Clock:** unchanged. Errors come to the hero, so no time is lost walking.
 - **Reduce flashing and shake** halves the turning, and turns off the slow motion, the moves in and the widening.
 - Damage, shields, the rampage, cooldowns and the cost of a hit are unchanged.
 
 ## Watch out for in the final build
 
-- The owner played it on their phone and it works for them. The frame rate itself was not measured, and the realistic look will make it heavier.
+- The owner played it on their phone and it works for them. The frame rate itself was not measured.
 - A test bot got to wave 4 here, the same as in the old room, so the balance looks close. That was one run each, so only a hint.
 - The intro's shots and its text on the floor are made for the old room. The intro is skipped here, since a new one is planned.
-- The lights, the breach lamp, the fog and the wall in `web/shaders.js` and `src/fx.blood` are in fixed places for the old room. The grey arena sits 200 m away from them.
+- The arena sits at 200, 200. The old room's wall for chunks in `src/fx.blood` is still in a fixed place near 0, 0.
 - Heroes are now seen mostly from behind, and the horizon is always in view.
 - No tests cover the new map, camera or chaining.
+
+# Prototype: the rooftop arena
+
+## Question
+
+What does the wide arena look like as the rooftop in the rain, seen from every side, without getting heavy for a phone?
+
+## Answer
+
+Settled by the owner on 2027-01-02, after playing it. The arena is the same wet roof over the black and red city as the old room, with a landmark on each side and breaches that flare up before errors come out. The new heroes and errors are in it unchanged: the owner called them "AMAZING" from the new camera.
+
+## What is where
+
+Sides are as seen at the start of a run.
+
+| Where | What |
+|---|---|
+| Ahead | The Deploy tower: a red cross and `exit 1`, then a green tick and `exit 0` once the wave is clear |
+| Right | A giant `$ ci status` terminal |
+| Behind | The Merge Hotel |
+| Left | Three walls of scrolling build logs |
+| Middle of the roof | A server tower with the CI screen on all four sides |
+| Other pillars / low cover | Server racks / air conditioners and crates |
+| Edge | A low wall with a red strip, the runner's log scrolling all the way round, masts and hanging signs |
+| Three corners | Runners 01, 02 and 03, each with `signal lost` painted in front |
+| Floor | `RUNNER 04`, `$ git blame`, `> no humans found`, `$ whoami`, `lint > types > lookup > deploy` |
+
+## Values
+
+Light is in `web/arena.js`, in linear colour:
+
+| What | Value |
+|---|---|
+| Sky / ground light | 0.15, 0.045, 0.05 / 0.014, 0.004, 0.005 |
+| Key light | 0.85, 0.68, 0.66 |
+| Lamps (place from the middle, colour) | 0, 4.2, −0.5: 9, 1.6, 1.1 · −12, 3.4, 4 and 12, 3.4, 4: 7, 0.35, 0.4 |
+| Fog, colour and density | 0.03, 0.0034, 0.0054 at 0.022, from 34 m |
+| Hero light on the roof / on their own edge | 1.3 / 0.5 |
+| Windows and logs on the towers | 1.8 times the old room's size |
+| Breach light, waiting / flaring | 0.3 / 2.6 |
+| City rows, past the roof edge | 14, 27.5 and 44 m, tops around −5.5, 6 and 15 m |
+
+## How it works
+
+- **Models** are in `src/rooftop.blood` and placed by `src/arena.blood`. The roof and the city are one model each. Floor slabs are flat squares and far things are plain boxes, which keeps them cheap.
+- **Only what the camera sees** is drawn of everything that is not the roof or the city (`sees` in `src/arena.blood`).
+- **Light turns with the camera** (`uTurn` in `web/shaders.js`), so a hero is lit alike from every side.
+- **Tall things and breaches** sink into the roof while they hide the hero.
+- **Breaches:** the next one is now picked before its pack instead of with its first error, so it can flare up half a second ahead. A pack takes as long as before. One red lamp moves to the breach that is open.
+- **Chunks** bounce off the roof's edge, or fly over it and fall to the street.
+- **Reduce flashing and shake** keeps the breaches steady and dimmer, stops the log along the edge, and stops signs from blinking.
+
+## Cost
+
+Graphics work per frame at 1688 × 780 on the owner's Mac, in headless Chrome:
+
+| Grey arena | Rooftop arena | Old room |
+|---|---|---|
+| 1.8 ms | 1.8 and 3.8 ms, in two runs | 5.3 and 4.3 ms, in two runs |
+
+`pipe.wasm` is 428 KB.
+
+## Left for the final build
+
+- The owner says it works. Whether a phone stays cool over several full rounds was asked but not answered.
+- The old room and `?variant=today` are still there, because the intro and many tests use them.

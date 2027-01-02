@@ -1,14 +1,13 @@
-// The grey map of the map and camera prototype: its light, and arrows to errors the camera doesn't show.
+// The arena: its light, and arrows to errors the camera doesn't show.
 // ?variant=today is the room as it was before.
 import { LOOK } from './looks.js';
 
 export const today = new URLSearchParams(location.search).get('variant') === 'today';
 if (!today) {
   Object.assign(LOOK, {
-    sky: [0.42, 0.43, 0.46], ground: [0.10, 0.10, 0.11], key_: [1.5, 1.46, 1.4],
-    envTop: [0.5, 0.5, 0.5], envLeft: [0.2, 0.2, 0.22], envRight: [0.2, 0.2, 0.22],
-    lamps: LOOK.lamps.map(l => [...l.slice(0, 3), 0, 0, 0]),
-    fog: [0.055, 0.057, 0.064], fogDensity: 0.03, rain: 0, wet: 0, heroLight: 0.5,
+    sky: [0.15, 0.045, 0.05], ground: [0.014, 0.004, 0.005], key_: [0.85, 0.68, 0.66],
+    lamps: [[200, 4.2, 199.5, 9, 1.6, 1.1], [188, 3.4, 204, 7, 0.35, 0.4], [212, 3.4, 204, 7, 0.35, 0.4]],
+    fog: [0.03, 0.0034, 0.0054], fogDensity: 0.022, fogFrom: 34, fogDown: 3, city: 1.8, heroLight: 1.3, heroEdge: 0.5,
   });
 }
 

@@ -1,4 +1,4 @@
-/// The grey arena of the map and camera prototype: walls, cover, breaches, and the way round them.
+/// The arena: walls, cover, breaches, and the way round them. What it looks like is in `src/rooftop.blood`.
 /// See "The map and the camera" in PROTOTYPE.md.
 namespace pipe.map
 
@@ -10,14 +10,16 @@ pub const OZ: f32 = 200.0
 priv const CELL: f32 = 1.0
 priv const FAR: u32 = 1_000_000
 
-/// A grey box. `far` ones are only scenery.
-///  `low` ones can be crossed by a dash, a jump or a blink.
+/// What a block is drawn as. `Edge` is part of the roof itself.
+@derive(Copy, Eq) pub enum Look { Edge, Mast, Server, Rack, Cooler, Crates }
+
+/// Something in the way. `low` ones can be crossed by a dash, a jump or a blink.
 @derive(Copy)
-pub struct Block { x: f32, z: f32, hw: f32, hd: f32, h: f32, low: bool = false, sink: f32 = 0.0, far: bool = false }
+pub struct Block { x: f32, z: f32, hw: f32, hd: f32, h: f32, look: Look = .Edge, low: bool = false, sink: f32 = 0.0 }
 
 /// Where errors come out, and which way they are thrown.
 @derive(Copy)
-pub struct Breach { x: f32, z: f32, ux: f32, uz: f32 }
+pub struct Breach { x: f32, z: f32, ux: f32, uz: f32, sink: f32 = 0.0 }
 
 /// A piece of floor.
 @derive(Copy)
@@ -40,13 +42,13 @@ pub fn Map.new(variant: Variant) -> Map {
 
 pub fn Map.is_today(m: Map) -> bool { m.variant is .Today }
 
-priv fn Map.wall(mut m: Map, x0: f32, x1: f32, z0: f32, z1: f32, h: f32) {
-    m.blocks.push(Block { x: OX + (x0 + x1) * 0.5, z: OZ + (z0 + z1) * 0.5, hw: (x1 - x0) * 0.5, hd: (z1 - z0) * 0.5, h })
+priv fn Map.wall(mut m: Map, look: Look, x0: f32, x1: f32, z0: f32, z1: f32, h: f32) {
+    m.blocks.push(Block { x: OX + (x0 + x1) * 0.5, z: OZ + (z0 + z1) * 0.5, hw: (x1 - x0) * 0.5, hd: (z1 - z0) * 0.5, h, look })
 }
-priv fn Map.cover(mut m: Map, x: f32, z: f32, w: f32, d: f32) {
-    m.blocks.push(Block { x: OX + x, z: OZ + z, hw: w * 0.5, hd: d * 0.5, h: 0.85, low: true })
+priv fn Map.cover(mut m: Map, look: Look, x: f32, z: f32, w: f32, d: f32) {
+    m.blocks.push(Block { x: OX + x, z: OZ + z, hw: w * 0.5, hd: d * 0.5, h: 0.85, look, low: true })
 }
-priv fn Map.pillar(mut m: Map, x: f32, z: f32, w: f32) { m.wall(x - w * 0.5, x + w * 0.5, z - w * 0.5, z + w * 0.5, 2.8) }
+priv fn Map.pillar(mut m: Map, look: Look, x: f32, z: f32, w: f32) { m.wall(look, x - w * 0.5, x + w * 0.5, z - w * 0.5, z + w * 0.5, 2.8) }
 priv fn Map.breach(mut m: Map, x: f32, z: f32, ux: f32, uz: f32) {
     m.breaches.push(Breach { x: OX + x, z: OZ + z, ux, uz })
 }
@@ -79,30 +81,22 @@ priv fn Map.build_plaza(mut m: Map) {
     m.start_z = OZ + 7.0
     for side in 0..2u32 {
         let s: f32 = if side == 0 { -1.0 } else { 1.0 }
-        m.wall(-24.0, 24.0, s * 18.5 - 0.5, s * 18.5 + 0.5, 0.8)
-        m.wall(s * 23.5 - 0.5, s * 23.5 + 0.5, -18.0, 18.0, 0.8)
+        m.wall(.Edge, -24.0, 24.0, s * 18.5 - 0.5, s * 18.5 + 0.5, 0.8)
+        m.wall(.Edge, s * 23.5 - 0.5, s * 23.5 + 0.5, -18.0, 18.0, 0.8)
         // Posts along the edge: passing them shows the speed.
-        for i in 0..8u32 { m.pillar(i.to_f32() * 6.7 - 23.45, s * 18.6, 1.1) }
-        for i in 0..5u32 { m.pillar(s * 23.6, i.to_f32() * 6.2 - 12.4, 1.1) }
-        m.cover(s * 8.0, -6.0, 4.0, 1.2)
-        m.cover(s * 14.5, 3.0, 1.2, 4.0)
-        m.cover(s * 7.0, 11.0, 3.6, 1.2)
-        m.cover(s * 16.5, -11.5, 3.6, 1.2)
-        m.pillar(s * 11.0, -12.5, 1.8)
-        m.pillar(s * 17.0, 10.5, 1.8)
+        for i in 0..8u32 { m.pillar(.Mast, i.to_f32() * 6.7 - 23.45, s * 18.6, 1.1) }
+        for i in 0..5u32 { m.pillar(.Mast, s * 23.6, i.to_f32() * 6.2 - 12.4, 1.1) }
+        m.cover(.Cooler, s * 8.0, -6.0, 4.0, 1.2)
+        m.cover(.Cooler, s * 14.5, 3.0, 1.2, 4.0)
+        m.cover(.Crates, s * 7.0, 11.0, 3.6, 1.2)
+        m.cover(.Crates, s * 16.5, -11.5, 3.6, 1.2)
+        m.pillar(.Rack, s * 11.0, -12.5, 1.8)
+        m.pillar(.Rack, s * 17.0, 10.5, 1.8)
         m.breach(s * 9.0, -17.3, 0.0, 1.0)
         m.breach(s * 22.3, -4.0, -s, 0.0)
         m.breach(s * 12.0, 17.3, 0.0, -1.0)
     }
-    m.pillar(0.0, -3.0, 2.4)
-    // A city of blocks all round, so turning and running can be read against it.
-    for i in 0..44u32 {
-        let (s, c) = std.f32.sin_cos(i.to_f32() / 44.0 * std.f32.TAU)
-        let k = (i * 7 + i / 3) % 5
-        let out = 46.0 + k.to_f32() * 5.0
-        let w = 2.6 + ((i * 3) % 4).to_f32() * 0.8
-        m.blocks.push(Block { x: OX + s * out, z: OZ + c * out, hw: w, hd: w, h: 5.0 + ((i * 5 + 2) % 7).to_f32() * 2.6, far: true })
-    }
+    m.pillar(.Server, 0.0, -3.0, 2.4)
 }
 
 // Where things can be
@@ -111,7 +105,7 @@ priv fn Map.build_plaza(mut m: Map) {
 pub fn Map.fits(m: Map, x: f32, z: f32, r: f32, over: bool) -> bool {
     if x < m.min_x + r || x > m.max_x - r || z < m.min_z + r || z > m.max_z - r { return false }
     for b in m.blocks {
-        if !(over && b.low) && !b.far {
+        if !(over && b.low) {
             let dx = std.f32.max(0.0, std.f32.abs(x - b.x) - b.hw)
             let dz = std.f32.max(0.0, std.f32.abs(z - b.z) - b.hd)
             if dx * dx + dz * dz < r * r { return false }
@@ -126,23 +120,21 @@ pub fn Map.slide(m: Map, x: f32, z: f32, r: f32) -> (f32, f32) {
     let pz = std.f32.clamp(z, m.min_z + r, m.max_z - r)
     for _ in 0..2u32 {
         for b in m.blocks {
-            if !b.far {
-                let ox = px - b.x
-                let oz = pz - b.z
-                let dx = ox - std.f32.clamp(ox, -b.hw, b.hw)
-                let dz = oz - std.f32.clamp(oz, -b.hd, b.hd)
-                let d = std.f32.hypot(dx, dz)
-                if d <= 0.000_1 {
-                    // Inside: out through the closest side.
-                    let gap_x = b.hw + r - std.f32.abs(ox)
-                    let gap_z = b.hd + r - std.f32.abs(oz)
-                    if gap_x > 0.0 && gap_z > 0.0 {
-                        if gap_x < gap_z { px += if ox < 0.0 { -gap_x } else { gap_x } } else { pz += if oz < 0.0 { -gap_z } else { gap_z } }
-                    }
-                } else if d < r {
-                    px += dx / d * (r - d)
-                    pz += dz / d * (r - d)
+            let ox = px - b.x
+            let oz = pz - b.z
+            let dx = ox - std.f32.clamp(ox, -b.hw, b.hw)
+            let dz = oz - std.f32.clamp(oz, -b.hd, b.hd)
+            let d = std.f32.hypot(dx, dz)
+            if d <= 0.000_1 {
+                // Inside: out through the closest side.
+                let gap_x = b.hw + r - std.f32.abs(ox)
+                let gap_z = b.hd + r - std.f32.abs(oz)
+                if gap_x > 0.0 && gap_z > 0.0 {
+                    if gap_x < gap_z { px += if ox < 0.0 { -gap_x } else { gap_x } } else { pz += if oz < 0.0 { -gap_z } else { gap_z } }
                 }
+            } else if d < r {
+                px += dx / d * (r - d)
+                pz += dz / d * (r - d)
             }
         }
     }
@@ -151,7 +143,7 @@ pub fn Map.slide(m: Map, x: f32, z: f32, r: f32) -> (f32, f32) {
 
 /// Whether a straight walk of a round body meets nothing.
 pub fn Map.clear_way(m: Map, ax: f32, az: f32, bx: f32, bz: f32, r: f32, over: bool) -> bool {
-    for b in m.blocks { if !(over && b.low) && !b.far && crosses(b, ax, az, bx, bz, r) { return false } }
+    for b in m.blocks { if !(over && b.low) && crosses(b, ax, az, bx, bz, r) { return false } }
     true
 }
 
@@ -266,7 +258,12 @@ pub fn Map.way(m: Map, x: f32, z: f32) -> (f32, f32) {
 pub fn Map.settle(mut m: Map, dt: f32, ex: f32, ez: f32, hx: f32, hz: f32) {
     let quick = std.f32.min(1.0, dt * 9.0)
     for b in mut m.blocks {
-        let hides = !b.far && b.h > 1.2 && crosses(b, ex, ez, hx, hz, 0.5)
+        let hides = b.h > 1.2 && crosses(b, ex, ez, hx, hz, 0.5)
+        b.sink += ((if hides { 1.0 } else { 0.0 }) - b.sink) * quick
+    }
+    // So do the gates, when the camera looks in from outside.
+    for b in mut m.breaches {
+        let hides = crosses(Block { x: b.x - b.ux * 0.6, z: b.z - b.uz * 0.6, hw: 2.0, hd: 2.0, h: 4.0 }, ex, ez, hx, hz, 0.0)
         b.sink += ((if hides { 1.0 } else { 0.0 }) - b.sink) * quick
     }
 }

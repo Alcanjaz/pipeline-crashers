@@ -5,12 +5,12 @@ import { createAudio } from './audio.js';
 import { createBars } from './bars.js';
 import { createGeneral, clearedLine, LOST_LINE } from './general.js';
 import { createIntro } from './intro.js';
-import { createEdges, today } from './greybox.js';
+import { createEdges, today } from './arena.js';
 
 const MAX_INSTANCES = 5000;
 const INSTANCE_FLOATS = 16;
-const MODELS = 33;
-const CAMERA_FLOATS = 36;
+const MODELS = 42;
+const CAMERA_FLOATS = 40;
 const BAR_FLOATS = 1 + 24 * 6;
 // The order of the numbers from `pc_status` in src/browser.blood.
 const HUD = ['phase', 'clock', 'errors', 'streak', 'bestStreak', 'hero', 'charges', 'maxCharges', 'reload', 'rapid', 'hits', 'events', 'particles', 'wave', 'meter', 'owed', 'cooldown', 'damage', 'moreHits', 'smashed',
@@ -330,7 +330,7 @@ function goFullScreen() {
 // The intro plays on this device's first run. It waits for a tap because browsers allow no sound before one.
 let introSeen = false;
 try { introSeen = localStorage.getItem('intro-seen') === '1'; } catch { /* private mode */ }
-// Prototype: the intro's shots don't fit the grey map.
+// Prototype: the intro's shots don't fit the arena.
 if (!today) introSeen = true;
 $('watch').hidden = !introSeen || !today;
 onTap($('play'), () => { if (introSeen) play(); else watchIntro(); });

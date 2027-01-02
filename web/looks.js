@@ -4,7 +4,7 @@ export const LOOK = {
   sky: [0.085, 0.024, 0.027], ground: [0.006, 0.0015, 0.002], key_: [0.60, 0.47, 0.46],
   envTop: [0.5, 0.42, 0.42], envLeft: [0.42, 0.03, 0.04], envRight: [0.6, 0.03, 0.05],
   lamps: [[-8.5, 3.2, -2, 6, 0.35, 0.4], [8, 3, -1, 7, 0.25, 0.35], [0.8, 1.6, -4.6, 4, 1.5, 0.9]],
-  fog: [0.026, 0.0028, 0.0045], fogDensity: 0.055, rain: 1, wet: 0.85, bloom: 0.55, heroLight: 1.4, heroEdge: 0.4,
+  fog: [0.026, 0.0028, 0.0045], fogDensity: 0.055, fogFrom: 21, fogDown: 1.2, city: 1, rain: 1, wet: 0.85, bloom: 0.55, heroLight: 1.4, heroEdge: 0.4,
 };
 
 /** Every terminal character from space to ~, 16 to a row, white on black. */

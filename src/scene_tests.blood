@@ -5,7 +5,7 @@ priv fn count(s: pipe.scene.Scene, m: pipe.models.Model) -> u64 { s.lists[m.id()
 test "every model id points at its own mesh, and all meshes are sound" {
     let all = pipe.models.build_all()
     assert all.len() == pipe.models.COUNT
-    assert pipe.models.Model.Fist.id() == pipe.models.COUNT - 1
+    assert pipe.models.Model.Mast.id() == pipe.models.COUNT - 1
     for m in all {
         assert m.vertex_count() > 0
         assert m.tris.len() % 3 == 0
@@ -69,6 +69,30 @@ test "the busiest frame fits in the instance buffer" {
     for l in s.lists { total += l.len() / pipe.scene.FLOATS_PER_INSTANCE }
     dbg("busiest frame: ${total} instances")
     assert total <= pipe.scene.MAX_INSTANCES
+}
+
+test "the busiest frame on the arena fits in the instance buffer" {
+    let g = pipe.sim.Game.new(5)
+    let s = pipe.scene.Scene.new()
+    g.try_map(.Plaza)
+    g.start()
+    g.corruption = 1.0
+    g.pack = 3
+    g.player.hero = .Looker
+    g.player.act = .Beam
+    g.player.t = 0.2
+    for i in 0..24u32 { g.send(i % 4, g.player.x + i.to_f32() * 0.5 - 6.0, 0.0, g.player.z + 1.0, 0.0, 0.0, 0.0, false) }
+    for f in mut g.foes { f.property = .Spaghetti }
+    for _ in 0..12u32 { pipe.symbols.blast(mut g.fx, g.player.x, g.player.z, 0.0, 11.0, 1.0) }
+    for _ in 0..40u32 { g.fx.shatter(math.Vec3.new(g.player.x, 0.6, g.player.z), math.Vec2.new(1.0, 0.0), 8.0, 1.2, false) }
+    for turn in 0..8u32 {
+        g.cam.turn = turn.to_f32() * 0.785
+        s.build(g, 0.5, 2.2, false)
+        let total: u64 = 0
+        for l in s.lists { total += l.len() / pipe.scene.FLOATS_PER_INSTANCE }
+        dbg("arena, turned ${turn}: ${total} instances")
+        assert total <= pipe.scene.MAX_INSTANCES
+    }
 }
 
 test "calm mode keeps the camera nearly still through a big hit" {

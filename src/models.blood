@@ -11,9 +11,10 @@ pub enum Model {
     Streak, Ring, Arc, Cone, Rod, Pool, Shade, Screen,
     LinLeg, LinFree, EnforceLeg, Barrel, Halo,
     Claw, BugLeg, Fist,
+    Arena, City, Gate, GateLight, Rack, Server, Cooler, Crates, Mast,
 }
 
-pub const COUNT: u64 = 33
+pub const COUNT: u64 = 42
 
 pub fn Model.id(m: Model) -> u64 {
     match m {
@@ -25,6 +26,7 @@ pub fn Model.id(m: Model) -> u64 {
         .Streak => 17, .Ring => 18, .Arc => 19, .Cone => 20, .Rod => 21, .Pool => 22, .Shade => 23, .Screen => 24,
         .LinLeg => 25, .LinFree => 26, .EnforceLeg => 27, .Barrel => 28, .Halo => 29,
         .Claw => 30, .BugLeg => 31, .Fist => 32,
+        .Arena => 33, .City => 34, .Gate => 35, .GateLight => 36, .Rack => 37, .Server => 38, .Cooler => 39, .Crates => 40, .Mast => 41,
     }
 }
 
@@ -86,6 +88,15 @@ pub fn build_all() -> Vec<pipe.mesh.Mesh> {
     all.push(pipe.toys.claw())
     all.push(pipe.toys.bug_leg())
     all.push(pipe.toys.fist())
+    all.push(pipe.rooftop.arena())
+    all.push(pipe.rooftop.city())
+    all.push(pipe.rooftop.gate())
+    all.push(pipe.rooftop.gate_light())
+    all.push(pipe.rooftop.rack())
+    all.push(pipe.rooftop.server())
+    all.push(pipe.rooftop.cooler())
+    all.push(pipe.rooftop.crates())
+    all.push(pipe.rooftop.mast())
     all
 }
 
