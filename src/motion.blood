@@ -76,7 +76,7 @@ pub fn Actor.follow(a0: Actor, g: pipe.sim.Game, stance: f32, size: f32, wide: f
     }
     let over = g.phase is .TimedOut
     let won = g.phase is .Cleared
-    let worn: f32 = if g.phase is .Playing && g.clock < 15.0 && !g.stage.on { 1.0 } else { 0.0 }
+    let worn: f32 = if g.phase is .Playing && g.clock < 15.0 { 1.0 } else { 0.0 }
 
     // Turning. The body swings round quickly, and banks into it.
     let gap = wrap(want_yaw - a.yaw.x)

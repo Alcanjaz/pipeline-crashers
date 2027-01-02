@@ -1,10 +1,10 @@
-/// The camera of the prototype's map. It frames the fight by itself: there is no free thumb to turn it.
+/// The camera. It frames the fight by itself: there is no free thumb to turn it.
 namespace pipe.cam
 
 @derive(Copy)
 pub struct Cam {
     x: f32 = 0.0, z: f32 = 0.0
-    /// 0 looks away from +Z, like today's camera. Turns to the left.
+    /// 0 looks away from +Z. Turns to the left.
     turn: f32 = 0.0
     zoom: f32 = 1.0
     /// Jump in on a finishing hit and widen on a dash, 1 down to 0.

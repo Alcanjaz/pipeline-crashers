@@ -8,9 +8,9 @@ const VERTEX_FLOATS = 10;
 const INSTANCE_FLOATS = 16;
 
 // Model numbers, in the order of `Model` in src/models.blood.
-const ROOM = 0, MITE = 1, SMELL = 3, LIN_BODY = 4, LOOKER_GEM = 14, CUBE = 15, CHUNK = 16, STREAK = 17;
+const ARENA = 0, MITE = 1, SMELL = 3, LIN_BODY = 4, LOOKER_GEM = 14, CUBE = 15, CHUNK = 16, STREAK = 17;
 const RING = 18, ARC = 19, CONE = 20, ROD = 21, POOL = 22, SHADE = 23, SCREEN = 24, LIN_LEG = 25, HALO = 29, CLAW = 30, FIST = 32;
-const ARENA = 33, CITY = 34, GATE = 35, MAST = 41;
+const CITY = 33, GATE = 34, MAST = 40;
 
 // Light caught on each figure's edge.
 const ERROR_EDGE = [2.6, 0.03, 0.08];
@@ -235,7 +235,6 @@ export function createRenderer(canvas, models) {
     gl.uniform1f(at.uChunk, 0);
     // The floor blocks are too low to show in the mirror.
     if (flip > 0) draw(CUBE);
-    draw(ROOM);
     draw(GATE, MAST);
     draw(ARENA);
     draw(CITY);

@@ -2,11 +2,6 @@
 /// See "The map and the camera" in PROTOTYPE.md.
 namespace pipe.map
 
-@derive(Copy, Eq) pub enum Variant { Today, Plaza }
-
-/// It sits far from today's room, so its fixed lights and wall don't reach it.
-pub const OX: f32 = 200.0
-pub const OZ: f32 = 200.0
 priv const CELL: f32 = 1.0
 priv const FAR: u32 = 1_000_000
 
@@ -26,7 +21,6 @@ pub struct Breach { x: f32, z: f32, ux: f32, uz: f32, sink: f32 = 0.0 }
 pub struct Area { x: f32, z: f32, hw: f32, hd: f32 }
 
 pub struct Map {
-    variant: Variant = .Today
     blocks: Vec<Block>, breaches: Vec<Breach>, floors: Vec<Area>
     min_x: f32 = 0.0, min_z: f32 = 0.0, max_x: f32 = 0.0, max_z: f32 = 0.0
     start_x: f32 = 0.0, start_z: f32 = 0.0
@@ -34,51 +28,37 @@ pub struct Map {
     cols: u64 = 0, rows: u64 = 0, open: Vec<bool>, steps: Vec<u32>, flow_wait: f32 = 0.0
 }
 
-pub fn Map.new(variant: Variant) -> Map {
-    let m = Map { variant, blocks: [], breaches: [], floors: [], open: [], steps: [] }
+pub fn Map.new() -> Map {
+    let m = Map { blocks: [], breaches: [], floors: [], open: [], steps: [] }
     m.build()
     m
 }
 
-pub fn Map.is_today(m: Map) -> bool { m.variant is .Today }
-
 priv fn Map.wall(mut m: Map, look: Look, x0: f32, x1: f32, z0: f32, z1: f32, h: f32) {
-    m.blocks.push(Block { x: OX + (x0 + x1) * 0.5, z: OZ + (z0 + z1) * 0.5, hw: (x1 - x0) * 0.5, hd: (z1 - z0) * 0.5, h, look })
+    m.blocks.push(Block { x: (x0 + x1) * 0.5, z: (z0 + z1) * 0.5, hw: (x1 - x0) * 0.5, hd: (z1 - z0) * 0.5, h, look })
 }
 priv fn Map.cover(mut m: Map, look: Look, x: f32, z: f32, w: f32, d: f32) {
-    m.blocks.push(Block { x: OX + x, z: OZ + z, hw: w * 0.5, hd: d * 0.5, h: 0.85, look, low: true })
+    m.blocks.push(Block { x: x, z: z, hw: w * 0.5, hd: d * 0.5, h: 0.85, look, low: true })
 }
 priv fn Map.pillar(mut m: Map, look: Look, x: f32, z: f32, w: f32) { m.wall(look, x - w * 0.5, x + w * 0.5, z - w * 0.5, z + w * 0.5, 2.8) }
 priv fn Map.breach(mut m: Map, x: f32, z: f32, ux: f32, uz: f32) {
-    m.breaches.push(Breach { x: OX + x, z: OZ + z, ux, uz })
+    m.breaches.push(Breach { x: x, z: z, ux, uz })
 }
 priv fn Map.floor(mut m: Map, x0: f32, x1: f32, z0: f32, z1: f32) {
-    m.floors.push(Area { x: OX + (x0 + x1) * 0.5, z: OZ + (z0 + z1) * 0.5, hw: (x1 - x0) * 0.5, hd: (z1 - z0) * 0.5 })
+    m.floors.push(Area { x: (x0 + x1) * 0.5, z: (z0 + z1) * 0.5, hw: (x1 - x0) * 0.5, hd: (z1 - z0) * 0.5 })
 }
 priv fn Map.bounds(mut m: Map, x0: f32, x1: f32, z0: f32, z1: f32) {
-    m.min_x = OX + x0
-    m.max_x = OX + x1
-    m.min_z = OZ + z0
-    m.max_z = OZ + z1
+    m.min_x = x0
+    m.max_x = x1
+    m.min_z = z0
+    m.max_z = z1
 }
 
 priv fn Map.build(mut m: Map) {
-    m.blocks.clear()
-    m.breaches.clear()
-    m.floors.clear()
-    match m.variant {
-        .Today => {},
-        .Plaza => m.build_plaza(),
-    }
-    m.survey()
-}
-
-/// One wide arena with low edges, so a low camera sees far past it.
-priv fn Map.build_plaza(mut m: Map) {
     m.bounds(-23.0, 23.0, -18.0, 18.0)
     m.floor(-23.0, 23.0, -18.0, 18.0)
-    m.start_x = OX
-    m.start_z = OZ + 7.0
+    m.start_x = 0.0
+    m.start_z = 7.0
     for side in 0..2u32 {
         let s: f32 = if side == 0 { -1.0 } else { 1.0 }
         m.wall(.Edge, -24.0, 24.0, s * 18.5 - 0.5, s * 18.5 + 0.5, 0.8)
@@ -97,6 +77,7 @@ priv fn Map.build_plaza(mut m: Map) {
         m.breach(s * 12.0, 17.3, 0.0, -1.0)
     }
     m.pillar(.Server, 0.0, -3.0, 2.4)
+    m.survey()
 }
 
 // Where things can be
@@ -183,7 +164,6 @@ priv fn Map.survey(mut m: Map) {
     m.rows = std.f32.max(1.0, std.f32.ceil((m.max_z - m.min_z) / CELL)).to_u64()
     m.open.clear()
     m.steps.clear()
-    if m.is_today() { return }
     for row in 0..m.rows {
         for col in 0..m.cols {
             let free = m.fits(m.min_x + (col.to_f32() + 0.5) * CELL, m.min_z + (row.to_f32() + 0.5) * CELL, 0.42, false)

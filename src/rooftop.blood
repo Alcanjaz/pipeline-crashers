@@ -1,5 +1,5 @@
 /// What the arena is built from: a wet roof, its edge, the things to fight around, and the red city on every side.
-/// All of it sits round 0, 0. `src/arena.blood` puts it in place.
+/// `src/arena.blood` draws it.
 namespace pipe.rooftop
 
 priv const QUARTER: f32 = 1.570_796_4
@@ -8,8 +8,22 @@ priv const HALF_Z: f32 = 18.0
 
 priv fn at(x: f32, y: f32, z: f32) -> math.Mat4 { pipe.mesh.at(x, y, z) }
 priv fn turned(x: f32, y: f32, z: f32, rx: f32, ry: f32, rz: f32) -> math.Mat4 { pipe.mesh.turned(x, y, z, rx, ry, rz) }
-priv fn worn(rgb: u32) -> pipe.mesh.Paint { pipe.room.worn(rgb) }
-priv fn neon(rgb: u32, gain: f32) -> pipe.mesh.Paint { pipe.room.neon(rgb, gain) }
+priv fn neon(rgb: u32, gain: f32) -> pipe.mesh.Paint { pipe.mesh.Paint.hex(rgb).glow(gain) }
+priv const BONE: u32 = 0xffb48c
+
+/// Repaints a material colour into the city's black and red range by its brightness.
+priv fn worn(rgb: u32) -> pipe.mesh.Paint {
+    let c = pipe.mesh.Paint.hex(rgb)
+    let dark = pipe.mesh.Paint.hex(0x050203)
+    let light = pipe.mesh.Paint.hex(0x4a3b3b)
+    let luma = c.r * 0.3 + c.g * 0.59 + c.b * 0.11
+    let k = std.f32.pow(std.f32.min(1.0, luma * 1.25), 0.85)
+    pipe.mesh.Paint {
+        r: std.f32.lerp(std.f32.lerp(dark.r, light.r, k), c.r, 0.06)
+        g: std.f32.lerp(std.f32.lerp(dark.g, light.g, k), c.g, 0.06)
+        b: std.f32.lerp(std.f32.lerp(dark.b, light.b, k), c.b, 0.06)
+    }
+}
 
 /// One side of the roof, seen from the middle: X runs to the right, and -Z is out over the city.
 /// 0 is ahead at the start of a run, then clockwise.
@@ -72,7 +86,7 @@ pub fn arena() -> pipe.mesh.Mesh {
 }
 
 priv fn tower(mut m: pipe.mesh.Mesh, place: math.Mat4, top: f32, w: f32, deep: f32, k: u32) {
-    let colors: [u32; 3] = [0xb80f1a, 0x7a0a12, pipe.room.BONE]
+    let colors: [u32; 3] = [0xb80f1a, 0x7a0a12, BONE]
     let c: u32 = colors[((k * 2 + k / 3) % 3).to_u64()]
     let wall = pipe.mesh.Paint.hex(0x0c0607)
     let steel = worn(0x8c9490)
@@ -132,10 +146,10 @@ priv fn add_landmarks(mut m: pipe.mesh.Mesh) {
     for k in 0..2u32 {
         let x = if k == 0 { -6.1 } else { 6.1 }
         m.box(landmark(0, x, -9.0, -2.4), 0.5, 62.0, 0.5, frame)
-        m.box(landmark(0, x * 0.94, -9.5, -2.7), 0.12, 61.0, 0.12, neon(pipe.room.BONE, 0.5))
+        m.box(landmark(0, x * 0.94, -9.5, -2.7), 0.12, 61.0, 0.12, neon(BONE, 0.5))
     }
     m.torus(landmark(0, 0.0, 10.0, -2.6).mul(math.Mat4.from_rotation_z(QUARTER * 0.25)), 3.3, 0.45, 4, 8, std.f32.TAU, frame)
-    m.torus(landmark(0, 0.0, 10.0, -3.05).mul(math.Mat4.from_rotation_z(QUARTER * 0.25)), 3.3, 0.09, 6, 8, std.f32.TAU, neon(pipe.room.BONE, 0.9))
+    m.torus(landmark(0, 0.0, 10.0, -3.05).mul(math.Mat4.from_rotation_z(QUARTER * 0.25)), 3.3, 0.09, 6, 8, std.f32.TAU, neon(BONE, 0.9))
     m.box(landmark(0, 0.0, 25.0, 0.0), 0.3, 10.0, 0.3, steel)
     m.box(landmark(0, 0.0, 30.0, 0.0), 0.6, 0.6, 0.6, neon(0xff1626, 2.0))
     // To the right: the terminal somebody left on.

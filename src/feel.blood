@@ -1,45 +1,31 @@
-/// The numbers behind the camera, movement and attack chaining on the prototype's map. The defaults are today's game.
+/// The numbers behind the camera, movement and attack chaining. The owner tuned them: 59 degrees wide, looking 13.5 degrees down.
 namespace pipe.feel
 
 @derive(Copy)
 pub struct Feel {
     // Camera: how high, how far back, how wide (radians), and what it looks at.
-    height: f32 = 9.2, back: f32 = 14.9, fov: f32 = 0.506, aim_y: f32 = 1.2, ahead: f32 = 0.9
+    height: f32 = 4.3, back: f32 = 8.4, fov: f32 = 1.029_744, aim_y: f32 = 1.25, ahead: f32 = 4.304
     /// How fast it catches up, per second. During a dash it is slower, so the hero breaks away first.
-    follow: f32 = 4.5, dash_follow: f32 = 4.5
+    follow: f32 = 6.0, dash_follow: f32 = 4.4
     /// Metres it looks ahead of a running hero, and the share of the way it leans to the crowd.
-    lead: f32 = 0.0, gather: f32 = 0.0
+    lead: f32 = 0.8, gather: f32 = 0.16
     /// How much it backs off for a wide crowd.
-    spread: f32 = 0.0
+    spread: f32 = 0.22
     /// Top turning speed, in radians a second. 0 never turns.
-    turning: f32 = 0.0
+    turning: f32 = 1.7
     /// How much it jumps in on a finishing hit, and widens on a dash.
-    punch: f32 = 0.0, widen: f32 = 0.0
+    punch: f32 = 0.14, widen: f32 = 0.1
     // Movement.
-    speed: f32 = 1.0, grip: f32 = 11.0
+    speed: f32 = 1.25, grip: f32 = 14.0
     /// The least share of their speed a hero keeps while attacking.
-    pace: f32 = 0.0
+    pace: f32 = 0.7
     // Chaining.
     /// Seconds an early press is remembered.
-    buffer: f32 = 0.18
-    /// Turns on attacks straight out of a dash, landing or blink.
-    chain: bool = false
+    buffer: f32 = 0.3
     /// The furthest Lin slides to reach an error, and how far and wide attacks look for one.
-    lunge: f32 = 0.35, seek: f32 = 4.0, cone: f32 = 0.6
+    lunge: f32 = 3.2, seek: f32 = 5.2, cone: f32 = 1.0
     /// Speed left after a dash.
-    carry: f32 = 0.0
+    carry: f32 = 7.0
     /// Seconds of slow motion on the last error.
-    slow: f32 = 0.0
-}
-
-pub fn of(v: pipe.map.Variant) -> Feel {
-    match v {
-        .Today => Feel {},
-        // The owner's numbers: 59 degrees wide, looking 13.5 degrees down.
-        .Plaza => Feel {
-            height: 4.3, back: 8.4, fov: 1.029_744, aim_y: 1.25, ahead: 4.304, follow: 6.0, dash_follow: 4.4, lead: 0.8, gather: 0.16
-            spread: 0.22, turning: 1.7, punch: 0.14, widen: 0.1, speed: 1.25, grip: 14.0, pace: 0.7, buffer: 0.3, chain: true
-            lunge: 3.2, seek: 5.2, cone: 1.0, carry: 7.0, slow: 0.45
-        },
-    }
+    slow: f32 = 0.45
 }

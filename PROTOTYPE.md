@@ -72,7 +72,9 @@ The humans left, but their agents are still running with nobody there to turn th
 
 ## The world
 
-Light, in linear colour, is in `LOOK` in `web/looks.js`:
+These are the values of the old room, which is gone. The arena's light is under "Prototype: the rooftop arena".
+
+Light, in linear colour:
 
 | What | Value |
 |---|---|
@@ -111,6 +113,8 @@ Light, in linear colour, is in `LOOK` in `web/looks.js`:
 - Some intro close-ups, such as "Slash the bugs", cut off the heroes' heads.
 
 # Prototype: the intro
+
+Removed on 2027-01-02, together with the old room it was filmed in. A new intro is planned. The last commit with its code is `290b44c` (`web/intro.js`, `web/intro.css` and the `pc_stage_*` functions in `src/browser.blood`).
 
 ## Question
 
@@ -377,11 +381,11 @@ How the owner got there:
 2. Three cameras were built on a larger arena: panoramic and always facing the same way, panoramic and turning, and over the shoulder. The owner preferred the turning one "a lot".
 3. The owner set its numbers with sliders and called it settled. They like the arena as it is.
 
-The arena was grey blocks at this point. What it looks like now is in "The rooftop arena" below. `?variant=today` shows the room as it was.
+The arena was grey blocks at this point. What it looks like now is in "Prototype: the rooftop arena" below.
 
 ## Values the owner chose
 
-They live in `of` in `src/feel.blood`.
+They live in `src/feel.blood`.
 
 | What | Value |
 |---|---|
@@ -427,10 +431,8 @@ Set by the agent and played as they are. The owner likes the arena:
 
 - The owner played it on their phone and it works for them. The frame rate itself was not measured.
 - A test bot got to wave 4 here, the same as in the old room, so the balance looks close. That was one run each, so only a hint.
-- The intro's shots and its text on the floor are made for the old room. The intro is skipped here, since a new one is planned.
-- The arena sits at 200, 200. The old room's wall for chunks in `src/fx.blood` is still in a fixed place near 0, 0.
 - Heroes are now seen mostly from behind, and the horizon is always in view.
-- No tests cover the new map, camera or chaining.
+- The rules are tested on the arena since the old room was removed. The camera and chaining have no tests of their own.
 
 # Prototype: the rooftop arena
 
@@ -460,7 +462,7 @@ Sides are as seen at the start of a run.
 
 ## Values
 
-Light is in `web/arena.js`, in linear colour:
+Light is in `LOOK` in `web/looks.js`, in linear colour:
 
 | What | Value |
 |---|---|
@@ -489,11 +491,11 @@ Graphics work per frame at 1688 × 780 on the owner's Mac, in headless Chrome:
 
 | Grey arena | Rooftop arena | Old room |
 |---|---|---|
-| 1.8 ms | 1.8 and 3.8 ms, in two runs | 5.3 and 4.3 ms, in two runs |
+| 1.8 ms | 1.8, 3.8 and 4.4 ms, in three runs | 5.3 and 4.3 ms, in two runs |
 
-`pipe.wasm` is 428 KB.
+The runs differ because the graphics chip changes its speed, so only read these as "not heavier than the old room". `pipe.wasm` is 384 KB.
 
 ## Left for the final build
 
 - The owner says it works. Whether a phone stays cool over several full rounds was asked but not answered.
-- The old room and `?variant=today` are still there, because the intro and many tests use them.
+- There is no intro, so nothing teaches the controls before the first wave. The title screen lists the keys on a computer.

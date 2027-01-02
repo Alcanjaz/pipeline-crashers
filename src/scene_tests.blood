@@ -39,14 +39,13 @@ priv fn corner(m: pipe.mesh.Mesh, i: u32) -> math.Vec3 {
     math.Vec3.new(m.verts[k], m.verts[k + 1], m.verts[k + 2])
 }
 
-test "only the hero in play is in the room" {
+test "only the hero in play is on the roof" {
     let g = pipe.sim.Game.new(5)
     let s = pipe.scene.Scene.new()
     g.start()
     s.build(g, 0.016, 1.8, false)
-    // Runner 03 by the door is a Lin too, but has lost the coat.
+    // The lost runners in the corners are Lins too, but have lost the coat.
     assert count(s, .LinCape) == 1
-    assert count(s, .LinBody) == 2
     assert count(s, .EnforceBody) == 0
     assert count(s, .LookerBody) == 0
 }
@@ -56,34 +55,13 @@ test "the busiest frame fits in the instance buffer" {
     let s = pipe.scene.Scene.new()
     g.start()
     g.corruption = 1.0
-    // Looker mid-blast in a full room, with every symbol in use and a shield on every error.
-    g.place(2, -8.0, 0.0, 1.570_796_4, false)
-    g.player.act = .Beam
-    g.player.t = 0.2
-    for i in 0..24u32 { g.send(i % 4, i.to_f32() * 0.5 - 6.0, 0.0, 1.0, 0.0, 0.0, 0.0, false) }
-    for f in mut g.foes { f.property = .Spaghetti }
-    for _ in 0..12u32 { pipe.symbols.blast(mut g.fx, 0.0, 0.0, 0.0, 11.0, 1.0) }
-    for _ in 0..40u32 { g.fx.shatter(math.Vec3.new(1.0, 0.6, 0.0), math.Vec2.new(1.0, 0.0), 8.0, 1.2, false) }
-    s.build(g, 0.016, 2.2, false)
-    let total: u64 = 0
-    for l in s.lists { total += l.len() / pipe.scene.FLOATS_PER_INSTANCE }
-    dbg("busiest frame: ${total} instances")
-    assert total <= pipe.scene.MAX_INSTANCES
-}
-
-test "the busiest frame on the arena fits in the instance buffer" {
-    let g = pipe.sim.Game.new(5)
-    let s = pipe.scene.Scene.new()
-    g.try_map(.Plaza)
-    g.start()
-    g.corruption = 1.0
     g.pack = 3
     g.player.hero = .Looker
     g.player.act = .Beam
     g.player.t = 0.2
-    for i in 0..24u32 { g.send(i % 4, g.player.x + i.to_f32() * 0.5 - 6.0, 0.0, g.player.z + 1.0, 0.0, 0.0, 0.0, false) }
+    for i in 0..24u32 { g.foes.push(pipe.sim.Foe { kind: match i % 4 { 0 => .Mite, 1 => .Bug, 2 => .Block, _ => .Smell }, hp: 9.0, id: i, x: g.player.x + i.to_f32() * 0.5 - 6.0, z: g.player.z + 1.0 }) }
     for f in mut g.foes { f.property = .Spaghetti }
-    for _ in 0..12u32 { pipe.symbols.blast(mut g.fx, g.player.x, g.player.z, 0.0, 11.0, 1.0) }
+    for _ in 0..12u32 { pipe.symbols.blast(mut g.fx, g.player.x, g.player.z, 0.0, 11.0) }
     for _ in 0..40u32 { g.fx.shatter(math.Vec3.new(g.player.x, 0.6, g.player.z), math.Vec2.new(1.0, 0.0), 8.0, 1.2, false) }
     for turn in 0..8u32 {
         g.cam.turn = turn.to_f32() * 0.785

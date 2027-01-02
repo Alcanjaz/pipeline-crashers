@@ -208,10 +208,14 @@ priv fn bot(g: pipe.sim.Game, mut rng: pipe.rng.Rng, focus: f32) -> pipe.sim.Inp
     let reach: f32 = match p.hero { .Lin => 2.2, .Enforce => 4.0, .Looker => 7.0 }
     let awake = rng.unit() < focus
     let walk: f32 = if best > reach * 0.7 { 1.0 } else { 0.25 }
+    // The stick goes the way the camera looks.
+    let (sin, cos) = std.f32.sin_cos(g.cam.turn)
+    let way_x = (bx * cos - bz * sin) / best
+    let way_z = (bz * cos + bx * sin) / best
     let blocked = !(guard is .Clean) && guard.breaker() != p.hero
     let spent = p.charges[p.hero.slot()] == 0 || blocked
     pipe.sim.Input {
-        x: bx / best * walk, z: bz / best * walk, action: awake && best < reach && !blocked
+        x: way_x * walk, z: way_z * walk, action: awake && best < reach && !blocked
         rapid: awake && spent && rng.unit() < 0.2, swap: awake && spent && rng.unit() < 0.12
     }
 }
@@ -274,12 +278,14 @@ test "a good player gets far, a slow one gets started, and the slop always wins 
     assert sharp < 40.0
 }
 
-test "upgrades take a player further, whichever one they like" {
+/// Split in three, so they run side by side.
+priv fn helps(taste: Taste, name: str) {
     let none = average_wave(0.5, .Never, "no upgrades")
-    assert average_wave(0.5, .OnlyCooldown, "cooldown") > none
-    assert average_wave(0.5, .OnlyDamage, "damage") > none
-    assert average_wave(0.5, .OnlyHits, "hits") > none
+    assert average_wave(0.5, taste, name) > none
 }
+test "less cooldown takes a player further" { helps(.OnlyCooldown, "cooldown") }
+test "more damage takes a player further" { helps(.OnlyDamage, "damage") }
+test "more hits take a player further" { helps(.OnlyHits, "hits") }
 
 test "doing nothing times out on the first wave" {
     let g = pipe.sim.Game.new(3)
